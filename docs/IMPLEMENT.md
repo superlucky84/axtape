@@ -1,0 +1,149 @@
+# Implementation Plan — bugtape
+
+> Status: **Planning complete (`Phase 0` not yet started)** — resolve open `DC-3`, `DC-4`, `DC-5` decisions before starting Phase 1 implementation.
+
+---
+
+## Phase 1 — Core Schema, Semantic Probes & Local Dev MCP Bridge: planned
+
+Refs: RQ-1, RQ-2, RQ-3, RQ-4, RQ-11, RQ-12, RQ-13, DC-1, DC-3, DC-5, M-1
+
+### Entry Criteria
+- `DC-3` (package layout) and `DC-5` (MCP bridge transport) confirmed.
+- Node.js 22+ and pnpm workspace initialized.
+
+### Implementation Checklist
+- [ ] Initialize TypeScript monorepo workspace with strict `tsc`, Vitest, and Playwright test harness.
+- [ ] Implement `bugtape@1` schema types, selector generator (`data-testid` > `#id` > `aria-label` > concise CSS), and bounded ring buffer.
+- [ ] Implement universal browser semantic probes: `layoutAudit()`, `scrollMap()`, `actAndTrace()`, and passive `Live Observer` event capture.
+- [ ] Build dev-only Shadow DOM `<bugtape-pill>` overlay with anomaly count and **"Send to Agent"** trigger.
+- [ ] Build local WebSocket bridge (`127.0.0.1` default) and `bugtape mcp` (`stdio`) exposing `bugtape_list_sessions`, `bugtape_get_latest_tape`, `bugtape_layout_audit`, `bugtape_scroll_map`, `bugtape_act_and_trace`, and `bugtape_save_tape`.
+- [ ] Implement `@bugtape/vite` plugin injecting the dev-only runtime (verified 0B in `vite build`).
+
+### Baseline Tests
+- [ ] Unit tests for `bugtape@1` ring-buffer bounds, selector stability, and structured MCP error payloads.
+- [ ] Browser tests (Playwright) verifying `layoutAudit` catches sticky occlusion, horizontal overflow, and `DEAD_CLICK` in a plain React + Vite app.
+- [ ] Production build check confirming 0B of dev runtime is emitted into `dist/`.
+
+### Exit Criteria
+- A local AI coding agent (Claude Code / Codex / Antigravity) can receive a human-triggered tape from a React Vite app via MCP and diagnose an occlusion bug in 1 turn.
+
+---
+
+## Phase 2 — Zero-USB Mobile & iOS WebView QR Pairing: planned
+
+Refs: RQ-3, RQ-5, RQ-12, DC-4, M-2
+
+### Entry Criteria
+- Phase 1 exit criteria passed.
+- `DC-4` (LAN vs. optional tunnel strategy) confirmed.
+
+### Implementation Checklist
+- [ ] Add `--lan` mode to the local bridge with ephemeral 256-bit pairing tokens (15-minute TTL, origin/token handshake check).
+- [ ] Print scannable terminal QR code pointing to the paired app URL with token bootstrap.
+- [ ] Implement `visualViewport` keyboard-inset tracking and `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` anomaly detection.
+- [ ] Ensure touch/tap hit-testing (`pointerdown`/`touchend`) accurately detects sticky-bar occlusion on mobile viewports.
+
+### Baseline Tests
+- [ ] Unit/integration tests for token issuance, expiration, invalid-token rejection, and unauthorized origin rejection.
+- [ ] Mobile viewport Playwright tests simulating `visualViewport` shrink and confirming `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` emission.
+
+### Exit Criteria
+- Scanning the QR code from a real iOS browser/WebView streams live viewport and tap-occlusion telemetry to `bugtape mcp` without USB cables.
+
+---
+
+## Phase 3 — 2KB Production Flight Recorder & Deterministic Local Repro: planned
+
+Refs: RQ-6, RQ-7, RQ-8, RQ-11, DC-2, M-3, M-4
+
+### Entry Criteria
+- Phase 1 `bugtape@1` schema stabilized.
+
+### Implementation Checklist
+- [ ] Implement `@bugtape/recorder`: zero-dependency, write-only production ring buffer with automatic PII redaction (input values, auth/cookie headers, query params, email/card/JWT patterns).
+- [ ] Add automated Brotli size check enforcing `<= 2.5 KB` (tracking toward `<= 2.0 KB`).
+- [ ] Implement `bugtape repro <tape.json>`: Playwright replay runner reproducing recorded viewport, navigation, interactions, and comparing recorded vs. current anomalies (`REPRODUCED` / `FIXED` / `DIVERGED`).
+- [ ] Implement `--export-test <path>` generating clean, dependency-free Playwright `.spec.ts` regression tests.
+
+### Baseline Tests
+- [ ] Redaction test suite covering sensitive inputs, headers, tokens, emails, and credit-card-like numbers across all event kinds.
+- [ ] Bundle size CI gate verifying `@bugtape/recorder` <= 2.5 KB Brotli and strictly zero WebSocket/eval/remote-control symbols.
+- [ ] Replay tests verifying a recorded bug tape reports `REPRODUCED` before fix, `FIXED` after fix, and emits a passing standalone Playwright spec.
+
+### Exit Criteria
+- A production tape captured in a browser can be replayed locally via `npx bugtape repro tape.json` and exported into a passing Playwright regression test.
+
+---
+
+## Phase 4 — Optional Tier-2 Deep Adapters (`lithent` & `state-ref`): planned
+
+Refs: RQ-9, DC-1, M-6
+
+### Entry Criteria
+- Phase 1 and Phase 3 complete with stable `BugTapeAdapter` contract.
+
+### Implementation Checklist
+- [ ] Finalize public `BugTapeAdapter` interface (`waitForStable`, `captureTurnTrace`) in core with zero overhead when unused.
+- [ ] Implement `@bugtape/adapter-lithent` integrating `nextTick()` / `lithent-concurrent` idle signals and causal `renew()` traces.
+- [ ] Implement `@bugtape/adapter-state-ref` integrating path-level write journals and `createDraft` field-diff snapshots.
+
+### Baseline Tests
+- [ ] Adapter contract compliance tests for both `@bugtape/adapter-lithent` and `@bugtape/adapter-state-ref`.
+- [ ] Verify universal core bundle size and behavior remain unchanged when adapters are not installed.
+
+### Exit Criteria
+- Both adapters attach seamlessly to the same `bugtape@1` tape and MCP tools without altering universal core behavior.
+
+---
+
+## Phase 5 — Test Hardening (Security, Edge Cases & Cross-Browser Resilience): planned
+
+Refs: RQ-3, RQ-6, RQ-7, RQ-11, RQ-12, RQ-13, DC-2, M-2, M-3, M-4
+
+### Entry Criteria
+- Phases 1–4 implemented and passing baseline tests.
+
+### Implementation Checklist
+- [ ] Fuzz-test PII redaction against obfuscated inputs, nested JSON error messages, and malformed URLs.
+- [ ] Stress-test `layoutAudit` and `scrollMap` on complex real-world DOM patterns: Shadow DOM, iframes, CSS transforms, `position: sticky` inside nested overflow containers, and rapid SPA route transitions.
+- [ ] Security audit of WebSocket/QR pairing bridge: CSRF/origin checks, replay of expired tokens, rate limiting, and loopback-only binding when `--lan` is off.
+- [ ] Verify macOS and Linux CI matrix (Node.js 22+) including headless Playwright replay reliability.
+
+### Baseline Tests
+- [ ] Zero-leak redaction fuzz suite (100+ adversarial payloads).
+- [ ] Cross-browser Playwright matrix (Chromium + WebKit) for `layoutAudit`, `scrollMap`, and `repro`.
+- [ ] Security regression tests for bridge auth and dev/prod tree-shaking boundaries.
+
+### Exit Criteria
+- All hardening suites pass cleanly on CI across macOS and Linux with zero known P0/P1 defects.
+
+---
+
+## Phase 6 — End-to-End Integration & Flagship React/Next.js Demo Verification: planned
+
+Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
+
+### Entry Criteria
+- Phase 5 hardening complete.
+
+### Implementation Checklist
+- [ ] Build flagship `examples/react-checkout-demo` (React + Vite; plus Next.js integration example) containing realistic mobile/viewport occlusion, dead-click, and async race bugs.
+- [ ] Run end-to-end integration tests exercising the full loop: Live Observer → MCP → fix verification → `bugtape repro` → exported Playwright spec passes.
+- [ ] Record reproducible token-usage and turn-count benchmark comparing `bugtape` MCP vs. raw Playwright/Chrome MCP on the same 3 demo bugs.
+- [ ] Execute every item in `docs/MANUAL_TEST_CHECKLIST.md` and prepare public launch assets (30-second demo video/GIF, English README polish).
+
+### Baseline Tests
+- [ ] Full automated E2E pipeline test running `examples/react-checkout-demo` through capture, MCP query, replay, and exported Playwright test execution.
+
+### Exit Criteria
+- All `M-1` through `M-6` checks in `docs/MANUAL_TEST_CHECKLIST.md` pass with recorded evidence; ready for public repository launch.
+
+---
+
+## Current Handoff
+
+- **Completed**: Repository created (`superlucky84/bugtape`, private) and initial Doc-Driven specification set (`README.md`, `docs/REQUIREMENTS.md`, `docs/DESIGN.md`, `docs/IMPLEMENT.md`, `docs/MANUAL_TEST_CHECKLIST.md`) drafted.
+- **Next step**: Confirm open architecture decisions `DC-3` (package layout), `DC-4` (QR LAN/tunnel scope), and `DC-5` (MCP transport), then begin Phase 1 scaffolding.
+- **Blockers**: None (awaiting user review of `DC-3`, `DC-4`, `DC-5`).
+- **Latest commit**: Initial docs commit (see `git log -1`).
