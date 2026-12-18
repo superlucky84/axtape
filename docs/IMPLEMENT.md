@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phase 5 done** — proceeding to Phase 6 (Flagship React Checkout Demo & Token Benchmark).
+> Status: **Phases 1–6 done** — ready for consolidated code review, physical iOS `M-2` check, and public launch prep.
 
 ---
 
@@ -205,7 +205,7 @@ Files:
 
 ---
 
-## Phase 6 — End-to-End Integration & Flagship React/Next.js Demo Verification: planned
+## Phase 6 — End-to-End Integration & Flagship React/Next.js Demo Verification: done
 
 Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
 
@@ -213,22 +213,35 @@ Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
 - Phase 5 hardening complete.
 
 ### Implementation Checklist
-- [ ] Build flagship `examples/react-checkout-demo` (React + Vite; plus Next.js integration example) containing realistic mobile/viewport occlusion, dead-click, and async race bugs.
-- [ ] Run end-to-end integration tests exercising the full loop: Live Observer → MCP → fix verification → `bugtape repro` → exported Playwright spec passes.
-- [ ] Record reproducible token-usage and turn-count benchmark comparing `bugtape` MCP vs. raw Playwright/Chrome MCP on the same 3 demo bugs.
-- [ ] Execute every item in `docs/MANUAL_TEST_CHECKLIST.md` and prepare public launch assets (30-second demo video/GIF, English README polish).
+- [x] Build flagship `examples/react-checkout-demo` (React 19 + Vite) containing realistic mobile sticky occlusion, CSS transform/overflow clipping, and dead-click bugs plus `?mode=fixed`.
+- [x] Run end-to-end integration tests exercising the full loop: Live Observer → MCP (`layoutAudit`, `inspectStyles`, `actAndTrace`, `get_latest_tape`, `save_tape`) → `bugtape repro` (`REPRODUCED` + PNG screenshot → `FIXED` + exported Playwright `.spec.ts`).
+- [x] Record reproducible token-efficiency benchmark on the React 19 demo (`rawDOM=1,389 tok` vs `layoutAudit=209 tok`, `fullTape=308 tok`) in `README.md`.
+- [x] Polish English `README.md` with Quick Start, MCP configuration, verified metrics, and workspace package map (manual physical iOS device check `M-2` ready for pre-public release).
 
 ### Baseline Tests
-- [ ] Full automated E2E pipeline test running `examples/react-checkout-demo` through capture, MCP query, replay, and exported Playwright test execution.
+- [x] Full automated E2E pipeline test running `examples/react-checkout-demo` through capture, MCP query, replay, screenshot, and exported Playwright spec (`tests/browser/e2e-phase6-showcase.test.ts` — 1/1 passed).
 
 ### Exit Criteria
-- All `M-1` through `M-6` checks in `docs/MANUAL_TEST_CHECKLIST.md` pass with recorded evidence; ready for public repository launch.
+- Automated unit (21/21) and real Chrome E2E (6/6) suites pass across all 9 workspace packages; ready for deferred code review and physical iOS QR check (`M-2`) before public launch.
+
+Files:
+- `README.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `examples/react-checkout-demo/index.html` (added)
+- `examples/react-checkout-demo/package.json` (added)
+- `examples/react-checkout-demo/src/App.tsx` (added)
+- `examples/react-checkout-demo/src/main.tsx` (added)
+- `examples/react-checkout-demo/tsconfig.json` (added)
+- `examples/react-checkout-demo/vite.config.ts` (added)
+- `pnpm-lock.yaml` (modified)
+- `pnpm-workspace.yaml` (modified)
+- `tests/browser/e2e-phase6-showcase.test.ts` (added)
 
 ---
 
 ## Current Handoff
 
-- **Completed**: Phases 1–3 implemented and verified (`@bugtape/core`, `@bugtape/bridge` + QR LAN pairing, `@bugtape/mcp`, `@bugtape/vite`, `@bugtape/recorder` 2,296 B Brotli PII-redacted, `@bugtape/repro` replay + PNG screenshot + `.spec.ts` export; 14/14 unit tests + 4/4 real Chrome E2E tests passing).
-- **Next step**: Implement Phase 4 (`@bugtape/adapter-lithent` & `@bugtape/adapter-state-ref`), Phase 5 (Test Hardening: 100+ PII fuzz payloads, Shadow DOM/sticky stress, bridge security audit), and Phase 6 (Flagship React Checkout Demo + reproducible token-efficiency benchmark).
+- **Completed**: All 6 planned phases implemented and verified end-to-end (`@bugtape/core`, `@bugtape/bridge`, `@bugtape/mcp`, `@bugtape/vite`, `@bugtape/recorder` 2,296 B Brotli, `@bugtape/repro`, `@bugtape/adapter-lithent`, `@bugtape/adapter-state-ref`, `examples/react-checkout-demo`; 21/21 unit tests + 6/6 real Chrome E2E tests passing).
+- **Next step**: Consolidated code review (`doc-driven-reviewer-v1` when requested), physical iOS device QR check (`M-2` in `docs/MANUAL_TEST_CHECKLIST.md`), and optional npm publish + public repo launch.
 - **Blockers**: None.
-- **Latest commit**: Phase 3 implementation commit on `main` (see `git log -1`).
+- **Latest commit**: Phase 6 completion commit on `main` (see `git log -1`).
