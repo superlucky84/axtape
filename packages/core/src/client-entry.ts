@@ -1,4 +1,4 @@
-import type { ActAndTraceInput, BugTapeV1 } from './schema.js';
+import type { ActAndTraceInput, BugTapeAdapter, BugTapeV1 } from './schema.js';
 import { LiveObserver } from './observer.js';
 import { mountBugtapePill } from './pill.js';
 import { actAndTrace, inspectStyles, layoutAudit, scrollMap } from './probes.js';
@@ -18,6 +18,7 @@ declare global {
     };
     __BUGTAPE__?: {
       observer: LiveObserver;
+      registerAdapter: (adapter: BugTapeAdapter) => () => void;
       layoutAudit: typeof layoutAudit;
       scrollMap: typeof scrollMap;
       inspectStyles: typeof inspectStyles;
@@ -151,7 +152,9 @@ export function initBugtapeClient(): void {
             break;
           }
           case 'act_and_trace': {
-            result = await actAndTrace(msg.params as unknown as ActAndTraceInput);
+            const traced = await actAndTrace(msg.params as unknown as ActAndTraceInput);
+            await observer.waitForStable(500);
+            result = traced;
             break;
           }
           default:
@@ -185,6 +188,7 @@ export function initBugtapeClient(): void {
 
   window.__BUGTAPE__ = {
     observer,
+    registerAdapter: adapter => observer.registerAdapter(adapter),
     layoutAudit,
     scrollMap,
     inspectStyles,

@@ -254,6 +254,26 @@ export class LiveObserver {
     );
   }
 
+  registerAdapter(adapter: BugTapeAdapter): () => void {
+    this.adapters.push(adapter);
+    return () => {
+      const idx = this.adapters.indexOf(adapter);
+      if (idx >= 0) this.adapters.splice(idx, 1);
+    };
+  }
+
+  async waitForStable(timeoutMs = 1500): Promise<{ settled: boolean; adapters: string[] }> {
+    const names: string[] = [];
+    for (const adapter of this.adapters) {
+      if (adapter.waitForStable) {
+        names.push(adapter.name);
+        const res = await adapter.waitForStable(timeoutMs);
+        if (!res.settled) return { settled: false, adapters: names };
+      }
+    }
+    return { settled: true, adapters: names };
+  }
+
   stop(): void {
     for (const fn of this.cleanups) fn();
     this.cleanups = [];

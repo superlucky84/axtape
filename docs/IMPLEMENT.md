@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phase 3 done** — proceeding to Phase 4 (Optional Tier-2 Deep Adapters: `lithent` & `state-ref`).
+> Status: **Phase 4 done** — proceeding to Phase 5 (Test Hardening) and Phase 6 (Flagship React Checkout Demo & Token Benchmark).
 
 ---
 
@@ -138,7 +138,7 @@ Files:
 
 ---
 
-## Phase 4 — Optional Tier-2 Deep Adapters (`lithent` & `state-ref`): planned
+## Phase 4 — Optional Tier-2 Deep Adapters (`lithent` & `state-ref`): done
 
 Refs: RQ-9, DC-1, M-6
 
@@ -146,16 +146,29 @@ Refs: RQ-9, DC-1, M-6
 - Phase 1 and Phase 3 complete with stable `BugTapeAdapter` contract.
 
 ### Implementation Checklist
-- [ ] Finalize public `BugTapeAdapter` interface (`waitForStable`, `captureTurnTrace`) in core with zero overhead when unused.
-- [ ] Implement `@bugtape/adapter-lithent` integrating `nextTick()` / `lithent-concurrent` idle signals and causal `renew()` traces.
-- [ ] Implement `@bugtape/adapter-state-ref` integrating path-level write journals and `createDraft` field-diff snapshots.
+- [x] Finalize public `BugTapeAdapter` interface (`waitForStable`, `captureTurnTrace`) and `registerAdapter()` in core with zero overhead when unused.
+- [x] Implement `@bugtape/adapter-lithent` integrating `nextTick()` / `lithent-concurrent` idle signals and causal `renew()` traces.
+- [x] Implement `@bugtape/adapter-state-ref` integrating path-level write journals and `createDraft` field-diff snapshots.
 
 ### Baseline Tests
-- [ ] Adapter contract compliance tests for both `@bugtape/adapter-lithent` and `@bugtape/adapter-state-ref`.
-- [ ] Verify universal core bundle size and behavior remain unchanged when adapters are not installed.
+- [x] Adapter contract compliance tests for both `@bugtape/adapter-lithent` and `@bugtape/adapter-state-ref` (`tests/unit/phase4-adapters.test.ts` — 4/4 passed).
+- [x] Verify universal core bundle size and behavior remain unchanged when adapters are not installed.
 
 ### Exit Criteria
 - Both adapters attach seamlessly to the same `bugtape@1` tape and MCP tools without altering universal core behavior.
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `packages/adapter-lithent/package.json` (added)
+- `packages/adapter-lithent/src/index.ts` (added)
+- `packages/adapter-lithent/tsconfig.json` (added)
+- `packages/adapter-state-ref/package.json` (added)
+- `packages/adapter-state-ref/src/index.ts` (added)
+- `packages/adapter-state-ref/tsconfig.json` (added)
+- `packages/core/src/client-entry.ts` (modified)
+- `packages/core/src/observer.ts` (modified)
+- `pnpm-lock.yaml` (modified)
+- `tests/unit/phase4-adapters.test.ts` (added)
 
 ---
 
