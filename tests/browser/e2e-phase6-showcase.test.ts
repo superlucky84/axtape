@@ -130,33 +130,44 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     expect(estAuditTokens).toBeLessThan(600);
     expect(estTapeTokens).toBeLessThan(900);
 
-    // Persist tape via MCP -> replay against buggy vs fixed React demo
+    // Verify path traversal outside .bugtape/tapes is rejected
+    const escapeAttempt = await mcp.callTool('bugtape_save_tape', {
+      sessionId,
+      dir: tmpDir,
+      filename: 'escape.json',
+    });
+    expect(escapeAttempt.isError).toBe(true);
+
+    // Persist tape via MCP inside default .bugtape/tapes -> replay against buggy vs fixed React demo
     const saved = (
       await mcp.callTool('bugtape_save_tape', {
         sessionId,
-        dir: tmpDir,
-        filename: 'react-checkout.json',
+        filename: 'react-checkout-e2e.json',
       })
     ).payload as { filePath: string };
 
     await context.close();
 
-    const screenshotPath = path.join(tmpDir, 'react-buggy.png');
-    const reproBuggy = await replayTape(saved.filePath, {
-      url: baseUrl,
-      screenshotPath,
-    });
-    expect(reproBuggy.status).toBe('REPRODUCED');
-    const png = await readFile(screenshotPath);
-    expect(png.subarray(0, 4).toString('hex')).toBe('89504e47');
+    try {
+      const screenshotPath = path.join(tmpDir, 'react-buggy.png');
+      const reproBuggy = await replayTape(saved.filePath, {
+        url: baseUrl,
+        screenshotPath,
+      });
+      expect(reproBuggy.status).toBe('REPRODUCED');
+      const png = await readFile(screenshotPath);
+      expect(png.subarray(0, 4).toString('hex')).toBe('89504e47');
 
-    const exportTestPath = path.join(tmpDir, 'react-checkout.spec.ts');
-    const reproFixed = await replayTape(saved.filePath, {
-      url: `${baseUrl}/?mode=fixed`,
-      exportTestPath,
-    });
-    expect(reproFixed.status).toBe('FIXED');
-    const spec = await readFile(exportTestPath, 'utf8');
-    expect(spec).toContain('[data-testid="checkout-submit"]');
+      const exportTestPath = path.join(tmpDir, 'react-checkout.spec.ts');
+      const reproFixed = await replayTape(saved.filePath, {
+        url: `${baseUrl}/?mode=fixed`,
+        exportTestPath,
+      });
+      expect(reproFixed.status).toBe('FIXED');
+      const spec = await readFile(exportTestPath, 'utf8');
+      expect(spec).toContain('[data-testid="checkout-submit"]');
+    } finally {
+      await rm(saved.filePath, { force: true });
+    }
   });
 });

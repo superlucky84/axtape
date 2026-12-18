@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phases 1–6 done** — ready for consolidated code review, physical iOS `M-2` check, and public launch prep.
+> Status: **Phases 1–7 done** — all consolidated review findings remediated; ready for physical iOS `M-2` check & public launch prep.
 
 ---
 
@@ -239,9 +239,57 @@ Files:
 
 ---
 
+## Phase 7 — Consolidated Review Remediation & Unified CLI: done
+
+Refs: RQ-3, RQ-5, RQ-6, RQ-8, RQ-10, RQ-12, DC-3, DC-4, M-1, M-2, M-4
+
+### Entry Criteria
+- Consolidated review (`doc-driven-reviewer-v1`) completed on Phases 1–6 with 4 Critical and 8 Warning findings.
+
+### Implementation Checklist
+- [x] **Critical #1 (`saveTape` path containment):** Enforce `options.dir` containment within `tapesDir`, reject `..`/separators in filenames, and cap `readJsonBody` at `maxBodyBytes` (1 MiB).
+- [x] **Critical #2 (QR token security & reconnect backoff):** Move `?__bugtape_token` into `sessionStorage`, scrub immediately from URL via `history.replaceState`, and add bounded exponential backoff on initial `401`/`403` failures.
+- [x] **Critical #3 (`replayTape` false-negative `FIXED` fix):** Replay `nav`/`viewport`, verify `CLIPPED_INTERACTIVE` and `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` in `finalCheck`, return `DIVERGED` if only unverifiable codes exist, and use monotonic `target_${stepIdx}` identifiers in `generatePlaywrightTest`.
+- [x] **Critical #4 (`actAndTrace` global race fix):** Replace per-call `win.fetch`/`console.error` monkey-patching with a reference-counted `WeakMap` tap.
+- [x] **Warnings & Suggestions:** Auto-set `server.host = true` in `@bugtape/vite` when `remote: true`, reject pending RPCs & clear stale `lastPushedTape` immediately on WS close with `sessionId` ownership check, escape React 19 `:r0:` IDs & guard URL parsing in `@bugtape/recorder` (`2,356 B` Brotli), distinguish scrollable containers from hard clipping in `layoutAudit`, compute Porter-Duff alpha-composited WCAG contrast ratios, serialize MCP `stdio` queue & guard non-JSON bridge responses, deduplicate `exportTape` anomalies, add optional note input on `<bugtape-pill>`, and ship unified `packages/cli` (`bugtape mcp` / `bugtape repro`).
+- [x] **Doc Sync:** Clarify `v0.1` React 19 + Vite showcase vs. `v0.2` Next.js example in `docs/REQUIREMENTS.md` (`RQ-10`) and document unified `bugtape` CLI in `README.md` (WebKit CI matrix deferred to `v0.2`).
+
+### Baseline Tests
+- [x] Unit & security regression suite (`tests/unit/phase7-review-remediation.test.ts` — 6/6 passed; total unit tests: **27/27 passed**).
+- [x] Real Chrome E2E remediation suite (`tests/browser/e2e-phase7-remediation.test.ts` — 2/2 passed; total Chrome E2E tests: **8/8 passed**).
+- [x] Production `@bugtape/recorder` Brotli size gate passing at **2,356 B** (`<= 2.5 KB`).
+
+### Exit Criteria
+- All 4 Critical and 8 Warning findings from the consolidated review are remediated with regression tests passing across all 10 workspace packages.
+
+Files:
+- `README.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/REQUIREMENTS.md` (modified)
+- `packages/bridge/src/index.ts` (modified)
+- `packages/cli/package.json` (added)
+- `packages/cli/src/cli.ts` (added)
+- `packages/cli/tsconfig.json` (added)
+- `packages/core/src/client-entry.ts` (modified)
+- `packages/core/src/observer.ts` (modified)
+- `packages/core/src/pill.ts` (modified)
+- `packages/core/src/probes.ts` (modified)
+- `packages/core/src/schema.ts` (modified)
+- `packages/mcp/src/cli.ts` (modified)
+- `packages/mcp/src/index.ts` (modified)
+- `packages/recorder/src/index.ts` (modified)
+- `packages/repro/src/index.ts` (modified)
+- `packages/vite/src/index.ts` (modified)
+- `pnpm-lock.yaml` (modified)
+- `tests/browser/e2e-phase6-showcase.test.ts` (modified)
+- `tests/browser/e2e-phase7-remediation.test.ts` (added)
+- `tests/unit/phase7-review-remediation.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: All 6 planned phases implemented and verified end-to-end (`@bugtape/core`, `@bugtape/bridge`, `@bugtape/mcp`, `@bugtape/vite`, `@bugtape/recorder` 2,296 B Brotli, `@bugtape/repro`, `@bugtape/adapter-lithent`, `@bugtape/adapter-state-ref`, `examples/react-checkout-demo`; 21/21 unit tests + 6/6 real Chrome E2E tests passing).
-- **Next step**: Consolidated code review (`doc-driven-reviewer-v1` when requested), physical iOS device QR check (`M-2` in `docs/MANUAL_TEST_CHECKLIST.md`), and optional npm publish + public repo launch.
+- **Completed**: Phases 1–7 complete — all 4 Critical and 8 Warning review findings remediated, unified `bugtape` CLI added, 10/10 workspace packages building & typechecking cleanly, **27/27 unit tests + 8/8 real Chrome E2E tests passing**, `@bugtape/recorder` at **2,356 B Brotli**.
+- **Next step**: Physical iPhone Safari / In-App WebView QR verification (`M-2` in `docs/MANUAL_TEST_CHECKLIST.md`), final pre-release check, and optional npm publish + public repository launch (`v0.2` backlog: Next.js App Router example & WebKit CI matrix).
 - **Blockers**: None.
-- **Latest commit**: Phase 6 completion commit on `main` (see `git log -1`).
+- **Latest commit**: Phase 7 review remediation commit on `main` (see `git log -1`).

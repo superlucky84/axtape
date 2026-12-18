@@ -133,6 +133,16 @@ export class BugtapeMcpHandler {
           ...(init?.headers ?? {}),
         },
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        const structured: StructuredError = {
+          code: 'BRIDGE_UNREACHABLE',
+          message: `Unexpected non-JSON response (HTTP ${res.status}, content-type: ${contentType || 'none'}) from ${this.bridgeUrl}/__bugtape${path}.`,
+          suggested_action:
+            'Verify @bugtape/vite is added to your Vite plugins and BUGTAPE_BRIDGE_URL points to the running dev server.',
+        };
+        return { ok: false, data: { error: structured } };
+      }
       const data = await res.json();
       return { ok: res.ok, data };
     } catch (err) {

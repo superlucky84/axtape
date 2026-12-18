@@ -37,6 +37,7 @@ interface ConnectedSession {
 }
 
 interface PendingRpc {
+  sessionId: string;
   resolve: (value: unknown) => void;
   reject: (err: StructuredError) => void;
   timer: NodeJS.Timeout;
@@ -54,6 +55,8 @@ export interface BugtapeBridgeOptions {
   /** Require ephemeral token even for loopback WS connections (used for strict testing). */
   requireTokenAlways?: boolean;
   rpcTimeoutMs?: number;
+  /** Maximum HTTP JSON body size in bytes (default: 1 MiB). */
+  maxBodyBytes?: number;
   tapesDir?: string;
   wsPath?: string;
   apiPrefix?: string;
@@ -66,6 +69,7 @@ export class BugtapeBridge {
   private readonly lanHost: string;
   private readonly requireTokenAlways: boolean;
   private readonly rpcTimeoutMs: number;
+  private readonly maxBodyBytes: number;
   private readonly tapesDir: string;
   private readonly wsPath: string;
   private readonly apiPrefix: string;
@@ -86,7 +90,8 @@ export class BugtapeBridge {
     this.port = options.port ?? 4848;
     this.requireTokenAlways = Boolean(options.requireTokenAlways);
     this.rpcTimeoutMs = options.rpcTimeoutMs ?? 5000;
-    this.tapesDir = options.tapesDir ?? path.resolve(process.cwd(), '.bugtape', 'tapes');
+    this.maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
+    this.tapesDir = path.resolve(options.tapesDir ?? path.join(process.cwd(), '.bugtape', 'tapes'));
     this.wsPath = options.wsPath ?? '/__bugtape/ws';
     this.apiPrefix = options.apiPrefix ?? '/__bugtape';
     this.tokenManager = new PairingTokenManager(options.pairingTtlMs ?? 15 * 60 * 1000);
@@ -156,7 +161,7 @@ export class BugtapeBridge {
 
       if (msg.type === 'rpc_response' && typeof msg.requestId === 'string') {
         const pending = this.pendingRpcs.get(msg.requestId);
-        if (!pending) return;
+        if (!pending || pending.sessionId !== sessionId) return;
         clearTimeout(pending.timer);
         this.pendingRpcs.delete(msg.requestId);
         if (msg.error) {
@@ -169,6 +174,20 @@ export class BugtapeBridge {
 
     ws.on('close', () => {
       this.sessions.delete(sessionId);
+      if (this.lastPushedTape?.sessionId === sessionId) {
+        this.lastPushedTape = null;
+      }
+      for (const [reqId, pending] of this.pendingRpcs) {
+        if (pending.sessionId === sessionId) {
+          clearTimeout(pending.timer);
+          this.pendingRpcs.delete(reqId);
+          pending.reject({
+            code: 'SESSION_DISCONNECTED',
+            message: `Session "${sessionId}" disconnected before replying.`,
+            suggested_action: 'Reload the browser tab or call bugtape_list_sessions.',
+          });
+        }
+      }
     });
   }
 
@@ -290,7 +309,7 @@ export class BugtapeBridge {
         } satisfies StructuredError);
       }, this.rpcTimeoutMs);
 
-      this.pendingRpcs.set(requestId, { resolve, reject, timer });
+      this.pendingRpcs.set(requestId, { sessionId: session.info.sessionId, resolve, reject, timer });
       session.ws.send(JSON.stringify({ type: 'rpc_request', requestId, method, params }));
     });
   }
@@ -315,10 +334,39 @@ export class BugtapeBridge {
     live?: boolean;
   } = {}): Promise<{ filePath: string; tapeId: string; byteLength: number }> {
     const tape = await this.getLatestTape({ sessionId: options.sessionId, live: options.live });
-    const dir = options.dir ? path.resolve(options.dir) : this.tapesDir;
-    await mkdir(dir, { recursive: true });
-    const safeName = (options.filename || `${tape.id}.json`).replace(/[^a-zA-Z0-9._-]/g, '_');
-    const filePath = path.join(dir, safeName.endsWith('.json') ? safeName : `${safeName}.json`);
+
+    const rootDir = this.tapesDir;
+    const targetDir = options.dir ? path.resolve(rootDir, options.dir) : rootDir;
+    const relDir = path.relative(rootDir, targetDir);
+    if (relDir.startsWith('..') || path.isAbsolute(relDir)) {
+      throw {
+        code: 'INVALID_INPUT',
+        message: `Refusing to save tape outside configured tapes directory (${rootDir}).`,
+        suggested_action: 'Omit "dir" or pass a relative subdirectory inside .bugtape/tapes.',
+      } satisfies StructuredError;
+    }
+
+    const rawName = options.filename || `${tape.id}.json`;
+    if (rawName.includes('..') || rawName.includes('/') || rawName.includes('\\')) {
+      throw {
+        code: 'INVALID_INPUT',
+        message: `Invalid tape filename "${rawName}".`,
+        suggested_action: 'Pass a plain filename without path separators or ".." (e.g., "checkout.json").',
+      } satisfies StructuredError;
+    }
+
+    await mkdir(targetDir, { recursive: true });
+    const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const filePath = path.join(targetDir, safeName.endsWith('.json') ? safeName : `${safeName}.json`);
+    const relFile = path.relative(rootDir, filePath);
+    if (relFile.startsWith('..') || path.isAbsolute(relFile)) {
+      throw {
+        code: 'INVALID_INPUT',
+        message: 'Resolved tape path escapes tapes directory.',
+        suggested_action: 'Use a plain filename inside the default tapes directory.',
+      } satisfies StructuredError;
+    }
+
     const json = JSON.stringify(tape, null, 2);
     await writeFile(filePath, json, 'utf8');
     return {
@@ -330,8 +378,18 @@ export class BugtapeBridge {
 
   private async readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
     for await (const chunk of req) {
-      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+      const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+      totalBytes += buf.byteLength;
+      if (totalBytes > this.maxBodyBytes) {
+        throw {
+          code: 'INVALID_INPUT',
+          message: `Request body exceeds maximum size of ${this.maxBodyBytes} bytes.`,
+          suggested_action: 'Reduce payload size and retry.',
+        } satisfies StructuredError;
+      }
+      chunks.push(buf);
     }
     const raw = Buffer.concat(chunks).toString('utf8').trim();
     if (!raw) return {};

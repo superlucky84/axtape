@@ -28,13 +28,43 @@ declare global {
   }
 }
 
+const TOKEN_STORAGE_KEY = '__bugtape_token';
+
+function extractAndScrubPairingToken(): string | null {
+  try {
+    const url = new URL(window.location.href);
+    const fromQuery = url.searchParams.get(TOKEN_STORAGE_KEY);
+    if (fromQuery) {
+      try {
+        window.sessionStorage?.setItem(TOKEN_STORAGE_KEY, fromQuery);
+      } catch {
+        // ignore storage restrictions (private browsing)
+      }
+      url.searchParams.delete(TOKEN_STORAGE_KEY);
+      const cleanPath = `${url.pathname}${url.search}${url.hash}`;
+      try {
+        window.history?.replaceState(window.history.state, '', cleanPath);
+      } catch {
+        // ignore history restrictions
+      }
+      return fromQuery;
+    }
+    try {
+      return window.sessionStorage?.getItem(TOKEN_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+}
+
 export function initBugtapeClient(): void {
   if (typeof window === 'undefined' || window.__BUGTAPE__) return;
 
   const cfg = window.__BUGTAPE_CONFIG__ ?? {};
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const params = new URLSearchParams(window.location.search);
-  const token = params.get('__bugtape_token');
+  const token = extractAndScrubPairingToken();
   const defaultWs = `${protocol}//${window.location.host}/__bugtape/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
   const wsUrl = cfg.wsUrl ?? defaultWs;
 
@@ -48,6 +78,9 @@ export function initBugtapeClient(): void {
 
   let ws: WebSocket | null = null;
   let pill: ReturnType<typeof mountBugtapePill> | null = null;
+  let everOpened = false;
+  let consecutiveFailures = 0;
+  const maxInitialFailures = 5;
 
   const sendJson = (payload: unknown) => {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -85,7 +118,12 @@ export function initBugtapeClient(): void {
       return;
     }
 
+    let openedThisAttempt = false;
+
     ws.addEventListener('open', () => {
+      openedThisAttempt = true;
+      everOpened = true;
+      consecutiveFailures = 0;
       pill?.setStatus(true, token ? 'QR paired' : 'bugtape');
       const env = observer.snapshotEnv();
       const audit = layoutAudit();
@@ -99,8 +137,16 @@ export function initBugtapeClient(): void {
     });
 
     ws.addEventListener('close', () => {
+      if (!openedThisAttempt) {
+        consecutiveFailures++;
+        if (!everOpened && consecutiveFailures >= maxInitialFailures) {
+          pill?.setStatus(false, token ? 'auth failed' : 'offline');
+          return;
+        }
+      }
       pill?.setStatus(false, 'offline');
-      setTimeout(connect, 1500);
+      const delayMs = Math.min(1500 * 2 ** Math.min(consecutiveFailures, 4), 15_000);
+      setTimeout(connect, delayMs);
     });
 
     ws.addEventListener('message', async ev => {

@@ -76,11 +76,25 @@ export function mountBugtapePill(options: BugtapePillOptions): BugtapePillContro
       button:hover {
         background: #7dd3fc;
       }
+      input.note {
+        width: 110px;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        border-radius: 999px;
+        padding: 3px 8px;
+        background: rgba(30, 41, 59, 0.85);
+        color: #f8fafc;
+        font-size: 11px;
+        outline: none;
+      }
+      input.note::placeholder {
+        color: #94a3b8;
+      }
     </style>
     <div class="pill" data-bugtape-internal="true">
       <span class="dot" id="dot"></span>
       <span id="label">bugtape</span>
       <span class="badge" id="badge">0</span>
+      <input class="note" id="note" type="text" placeholder="note (optional)" data-bugtape-internal="true" />
       <button id="send" type="button">Send to Agent</button>
     </div>
   `;
@@ -88,10 +102,18 @@ export function mountBugtapePill(options: BugtapePillOptions): BugtapePillContro
   const dot = shadow.getElementById('dot')!;
   const labelEl = shadow.getElementById('label')!;
   const badge = shadow.getElementById('badge')!;
+  const noteInput = shadow.getElementById('note') as HTMLInputElement;
   const sendBtn = shadow.getElementById('send') as HTMLButtonElement;
 
-  sendBtn.addEventListener('click', () => {
-    void options.onSendToAgent();
+  const triggerSend = () => {
+    const note = noteInput.value.trim() || undefined;
+    noteInput.value = '';
+    void options.onSendToAgent(note);
+  };
+
+  sendBtn.addEventListener('click', triggerSend);
+  noteInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') triggerSend();
   });
 
   document.documentElement.appendChild(host);

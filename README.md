@@ -110,11 +110,12 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 | Package | Role |
 | --- | --- |
+| [`bugtape`](./packages/cli) | Unified CLI entrypoint (`bugtape mcp`, `bugtape repro`) |
 | [`@bugtape/core`](./packages/core) | `bugtape@1` schema, selector engine, `layoutAudit`, `scrollMap`, `inspectStyles`, `actAndTrace`, `LiveObserver`, `<bugtape-pill>` |
 | [`@bugtape/bridge`](./packages/bridge) | Local HTTP/WebSocket hub (`127.0.0.1` default) + opt-in LAN QR pairing (`256-bit` TTL tokens, origin checks) |
 | [`@bugtape/mcp`](./packages/mcp) | Thin `stdio` MCP server exposing all 7 tools with self-repairable errors |
-| [`@bugtape/vite`](./packages/vite) | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod) |
-| [`@bugtape/recorder`](./packages/recorder) | Zero-dep `2.2 KB` Brotli write-only production flight recorder |
+| [`@bugtape/vite`](./packages/vite) | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod, auto-enables `server.host` when `remote: true`) |
+| [`@bugtape/recorder`](./packages/recorder) | Zero-dep `~2.3 KB` Brotli write-only production flight recorder |
 | [`@bugtape/repro`](./packages/repro) | Deterministic Playwright replay (`REPRODUCED` / `FIXED` / `DIVERGED`), `--screenshot`, and `--export-test` |
 | [`@bugtape/adapter-lithent`](./packages/adapter-lithent) | Optional Tier-2 adapter: scheduler-idle `waitForStable()` & causal `renew()` traces |
 | [`@bugtape/adapter-state-ref`](./packages/adapter-state-ref) | Optional Tier-2 adapter: path-level write journal & `createDraft` diff snapshots |

@@ -311,7 +311,15 @@ export class LiveObserver {
 
   exportTape(note?: string, win: Window = window, doc: Document = document): BugTapeV1 {
     const audit = layoutAudit(doc, win);
-    const mergedAnomalies = [...audit.anomalies, ...this.runtimeAnomalies.toArray()].slice(0, 30);
+    const seen = new Set<string>();
+    const mergedAnomalies: LayoutAnomaly[] = [];
+    for (const an of [...audit.anomalies, ...this.runtimeAnomalies.toArray()]) {
+      const key = `${an.code}|${an.target?.selector ?? ''}|${an.blocker?.selector ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      mergedAnomalies.push(an);
+      if (mergedAnomalies.length >= 30) break;
+    }
 
     let adapterTraces: Record<string, unknown> | undefined;
     if (this.adapters.length > 0) {

@@ -26,9 +26,19 @@ export interface ReplayTapeResult {
   observedAnomalies: LayoutAnomaly[];
   replayedSteps: number;
   divergedReason?: string;
+  unverifiableCodes?: string[];
   screenshotPath?: string;
   exportedTestPath?: string;
 }
+
+const VERIFIABLE_ANOMALY_CODES = new Set<string>([
+  'CLICK_OCCLUDED',
+  'HORIZONTAL_OVERFLOW',
+  'CLIPPED_INTERACTIVE',
+  'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD',
+  'HTTP_ERROR',
+  'UNCAUGHT_ERROR',
+]);
 
 function detectChromeExecutable(): string | undefined {
   const candidates = [
@@ -64,14 +74,16 @@ export function generatePlaywrightTest(tape: BugTapeV1, targetUrl?: string): str
     `  await page.goto('${escapeSingleQuotes(url)}', { waitUntil: 'networkidle' });`,
   ];
 
+  let stepIdx = 0;
   for (const ev of tape.events) {
     if (ev.kind === 'click' || ev.kind === 'tap') {
       const sel = escapeSingleQuotes(ev.target.selector);
+      const varName = `target_${stepIdx++}`;
       lines.push(`  // Verify interactive target is not occluded before clicking`);
-      lines.push(`  const target_${ev.t} = page.locator('${sel}').first();`);
-      lines.push(`  await expect(target_${ev.t}).toBeVisible();`);
-      lines.push(`  await target_${ev.t}.click({ trial: true });`);
-      lines.push(`  await target_${ev.t}.click();`);
+      lines.push(`  const ${varName} = page.locator('${sel}').first();`);
+      lines.push(`  await expect(${varName}).toBeVisible();`);
+      lines.push(`  await ${varName}.click({ trial: true });`);
+      lines.push(`  await ${varName}.click();`);
     } else if (ev.kind === 'input') {
       const sel = escapeSingleQuotes(ev.target.selector);
       const dummy = 'a'.repeat(Math.min(Math.max(ev.length, 1), 24));
@@ -85,7 +97,9 @@ export function generatePlaywrightTest(tape: BugTapeV1, targetUrl?: string): str
   }
 
   // Assert recorded layout anomalies no longer recur
-  lines.push(`  const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));`);
+  lines.push(
+    `  const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));`,
+  );
   lines.push(`  expect(overflowPx).toBeLessThanOrEqual(1);`);
 
   const occludedTargets = new Set<string>();
@@ -131,12 +145,13 @@ export async function replayTape(
   let replayedSteps = 0;
   let divergedReason: string | undefined;
 
+  const baseWidth = tape.env.viewport.width || 1280;
+  const baseHeight = tape.env.viewport.height || 720;
+  let simulatedKeyboardInset = tape.env.visualViewport?.keyboardInsetPx ?? 0;
+
   try {
     const context = await browser.newContext({
-      viewport: {
-        width: tape.env.viewport.width || 1280,
-        height: tape.env.viewport.height || 720,
-      },
+      viewport: { width: baseWidth, height: baseHeight },
       deviceScaleFactor: tape.env.viewport.dpr || 1,
     });
     const page = await context.newPage();
@@ -151,19 +166,39 @@ export async function replayTape(
 
     page.on('response', res => {
       if (res.status() >= 400) {
+        let pathname = res.url();
+        try {
+          pathname = new URL(res.url()).pathname;
+        } catch {
+          // keep raw
+        }
         observedAnomalies.push({
           code: 'HTTP_ERROR',
           severity: 'error',
-          detail: `${res.request().method()} ${new URL(res.url()).pathname} -> HTTP ${res.status()}`,
+          detail: `${res.request().method()} ${pathname} -> HTTP ${res.status()}`,
         });
       }
     });
 
     await page.goto(targetUrl, { waitUntil: 'networkidle' });
 
-    // Replay recorded interactions
+    // Replay recorded interactions (nav, click/tap, input, scroll, viewport)
     for (const ev of tape.events) {
-      if (ev.kind === 'click' || ev.kind === 'tap') {
+      if (ev.kind === 'nav') {
+        try {
+          const dest = new URL(ev.to, targetUrl).href;
+          await page.goto(dest, { waitUntil: 'networkidle' });
+          replayedSteps++;
+        } catch {
+          divergedReason = `Failed navigating to "${ev.to}".`;
+          break;
+        }
+      } else if (ev.kind === 'viewport') {
+        if (ev.keyboardInsetPx > 80) {
+          simulatedKeyboardInset = ev.keyboardInsetPx;
+        }
+        replayedSteps++;
+      } else if (ev.kind === 'click' || ev.kind === 'tap') {
         const loc = page.locator(ev.target.selector).first();
         const count = await loc.count();
         if (count === 0) {
@@ -211,34 +246,115 @@ export async function replayTape(
       }
     }
 
-    // Run final layout & occlusion verification pass across recorded anomaly targets + viewport
-    const finalCheck = await page.evaluate(recordedTargets => {
-      const found: Array<{ code: string; detail: string; selector?: string }> = [];
-      const overflow = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
-      if (overflow > 1) {
-        found.push({ code: 'HORIZONTAL_OVERFLOW', detail: `Horizontal overflow ${overflow}px` });
-      }
-      for (const sel of recordedTargets) {
-        const el = document.querySelector(sel);
-        if (!el) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) continue;
-        const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0];
-        if (top && top !== el && !el.contains(top) && !top.contains(el)) {
-          found.push({
-            code: 'CLICK_OCCLUDED',
-            selector: sel,
-            detail: `${sel} occluded by ${top.id ? `#${top.id}` : top.tagName.toLowerCase()}`,
-          });
+    // Verify all recorded layout anomaly categories (occlusion, clipping, horizontal overflow, keyboard occlusion)
+    const occludedTargets = tape.anomalies
+      .filter(a => a.code === 'CLICK_OCCLUDED' && a.target?.selector)
+      .map(a => a.target!.selector);
+    const clippedTargets = tape.anomalies
+      .filter(a => a.code === 'CLIPPED_INTERACTIVE' && a.target?.selector)
+      .map(a => a.target!.selector);
+    const keyboardTargets = tape.anomalies
+      .filter(a => a.code === 'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD' && a.target?.selector)
+      .map(a => a.target!.selector);
+
+    const finalCheck = await page.evaluate(
+      ({ occludedSels, clippedSels, keyboardSels, kbInset }) => {
+        const found: Array<{ code: string; detail: string; selector?: string }> = [];
+        const overflow = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
+        if (overflow > 1) {
+          found.push({ code: 'HORIZONTAL_OVERFLOW', detail: `Horizontal overflow ${overflow}px` });
         }
-      }
-      return found;
-    }, tape.anomalies.filter(a => a.code === 'CLICK_OCCLUDED' && a.target?.selector).map(a => a.target!.selector));
+
+        for (const sel of occludedSels) {
+          let el: Element | null = null;
+          try {
+            el = document.querySelector(sel);
+          } catch {
+            continue;
+          }
+          if (!el) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) continue;
+          const top = document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)[0];
+          if (top && top !== el && !el.contains(top) && !top.contains(el)) {
+            found.push({
+              code: 'CLICK_OCCLUDED',
+              selector: sel,
+              detail: `${sel} occluded by ${top.id ? `#${top.id}` : top.tagName.toLowerCase()}`,
+            });
+          }
+        }
+
+        for (const sel of clippedSels) {
+          let el: Element | null = null;
+          try {
+            el = document.querySelector(sel);
+          } catch {
+            continue;
+          }
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          let cur = el.parentElement;
+          while (cur && cur.tagName.toLowerCase() !== 'html') {
+            const st = window.getComputedStyle(cur);
+            const hardClipX = /^(hidden|clip)$/.test(st.overflowX);
+            const hardClipY = /^(hidden|clip)$/.test(st.overflowY);
+            if (hardClipX || hardClipY) {
+              const cr = cur.getBoundingClientRect();
+              const top = hardClipY ? Math.max(0, Math.round(cr.top - rect.top)) : 0;
+              const bottom = hardClipY ? Math.max(0, Math.round(rect.bottom - cr.bottom)) : 0;
+              const left = hardClipX ? Math.max(0, Math.round(cr.left - rect.left)) : 0;
+              const right = hardClipX ? Math.max(0, Math.round(rect.right - cr.right)) : 0;
+              if (top > 2 || bottom > 2 || left > 2 || right > 2) {
+                found.push({
+                  code: 'CLIPPED_INTERACTIVE',
+                  selector: sel,
+                  detail: `${sel} still clipped (top:${top} right:${right} bottom:${bottom} left:${left})`,
+                });
+                break;
+              }
+            }
+            cur = cur.parentElement;
+          }
+        }
+
+        if (kbInset > 80) {
+          const visibleBottom = window.innerHeight - kbInset;
+          for (const sel of keyboardSels) {
+            let el: Element | null = null;
+            try {
+              el = document.querySelector(sel);
+            } catch {
+              continue;
+            }
+            if (!el) continue;
+            (el as HTMLElement).focus();
+            const r = el.getBoundingClientRect();
+            if (r.bottom > visibleBottom) {
+              found.push({
+                code: 'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD',
+                selector: sel,
+                detail: `${sel} bottom (${Math.round(r.bottom)}px) still hidden below simulated visualViewport (${visibleBottom}px)`,
+              });
+            }
+          }
+        }
+
+        return found;
+      },
+      {
+        occludedSels: occludedTargets,
+        clippedSels: clippedTargets,
+        keyboardSels: keyboardTargets,
+        kbInset: simulatedKeyboardInset,
+      },
+    );
 
     for (const item of finalCheck) {
       observedAnomalies.push({
         code: item.code as LayoutAnomaly['code'],
-        severity: item.code === 'HORIZONTAL_OVERFLOW' ? 'warn' : 'error',
+        severity: item.code === 'HORIZONTAL_OVERFLOW' || item.code === 'CLIPPED_INTERACTIVE' ? 'warn' : 'error',
         ...(item.selector ? { target: { selector: item.selector, tag: 'element' } } : {}),
         detail: item.detail,
       });
@@ -264,14 +380,19 @@ export async function replayTape(
 
   const recordedCodes = Array.from(new Set(tape.anomalies.map(a => a.code)));
   const observedCodes = Array.from(new Set(observedAnomalies.map(a => a.code)));
+  const unverifiableCodes = recordedCodes.filter(c => !VERIFIABLE_ANOMALY_CODES.has(c));
+  const verifiableRecorded = recordedCodes.filter(c => VERIFIABLE_ANOMALY_CODES.has(c));
 
   let status: ReproStatus;
   if (divergedReason) {
     status = 'DIVERGED';
   } else if (recordedCodes.length === 0) {
     status = observedCodes.length === 0 ? 'CLEAN' : 'REPRODUCED';
+  } else if (verifiableRecorded.length === 0) {
+    status = 'DIVERGED';
+    divergedReason = `Recorded anomaly code(s) [${unverifiableCodes.join(', ')}] cannot be verified deterministically without live event hooks.`;
   } else {
-    const anyStillPresent = recordedCodes.some(c => observedCodes.includes(c));
+    const anyStillPresent = verifiableRecorded.some(c => observedCodes.includes(c));
     status = anyStillPresent ? 'REPRODUCED' : 'FIXED';
   }
 
@@ -284,6 +405,7 @@ export async function replayTape(
     observedAnomalies,
     replayedSteps,
     ...(divergedReason ? { divergedReason } : {}),
+    ...(unverifiableCodes.length > 0 ? { unverifiableCodes } : {}),
     ...(options.screenshotPath ? { screenshotPath: path.resolve(options.screenshotPath) } : {}),
     ...(exportedTestPath ? { exportedTestPath } : {}),
   };

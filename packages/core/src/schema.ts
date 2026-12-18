@@ -123,6 +123,7 @@ export interface ClippingAncestorInfo {
   selector: string;
   overflowX: string;
   overflowY: string;
+  scrollable: boolean;
   clippedPx: { top: number; right: number; bottom: number; left: number };
 }
 

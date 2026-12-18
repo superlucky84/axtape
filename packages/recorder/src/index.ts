@@ -99,10 +99,24 @@ export function redactProdUrl(raw: string): string {
   }
 }
 
+function escId(id: string): string {
+  return typeof CSS !== 'undefined' && CSS.escape
+    ? CSS.escape(id)
+    : id.replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+}
+
+function safePath(raw: string, base: string): string {
+  try {
+    return new URL(raw, base).pathname;
+  } catch {
+    return raw.split('?')[0] || '/';
+  }
+}
+
 function sel(el: Element): string {
   const tid = el.getAttribute('data-testid');
   if (tid) return `[data-testid="${tid.replace(/"/g, '\\"')}"]`;
-  if (el.id) return `#${el.id}`;
+  if (el.id) return `#${escId(el.id)}`;
   const tag = el.tagName.toLowerCase();
   const aria = el.getAttribute('aria-label');
   if (aria) return `${tag}[aria-label="${aria.slice(0, 32).replace(/"/g, '\\"')}"]`;
@@ -252,7 +266,7 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         win.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
           const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
-          const path = new URL(raw, win.location.href).pathname;
+          const path = safePath(raw, win.location.href);
           const t0 = performance.now();
           try {
             const res = await origFetch(input, init);

@@ -21,7 +21,9 @@ import {
   isBugtapeInternalElement,
 } from './selector.js';
 
-function parseRgba(color: string): [number, number, number, number] | null {
+type Rgba = [number, number, number, number];
+
+function parseRgba(color: string): Rgba | null {
   const m = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
   if (!m) return null;
   return [
@@ -32,7 +34,20 @@ function parseRgba(color: string): [number, number, number, number] | null {
   ];
 }
 
-function relativeLuminance([r, g, b]: [number, number, number, number]): number {
+function compositeOver(top: Rgba, bottom: Rgba): Rgba {
+  const a = top[3];
+  const inv = 1 - a;
+  const outA = a + bottom[3] * inv;
+  if (outA <= 0) return [255, 255, 255, 1];
+  return [
+    (top[0] * a + bottom[0] * bottom[3] * inv) / outA,
+    (top[1] * a + bottom[1] * bottom[3] * inv) / outA,
+    (top[2] * a + bottom[2] * bottom[3] * inv) / outA,
+    outA,
+  ];
+}
+
+function relativeLuminance([r, g, b]: Rgba): number {
   const toLinear = (c: number) => {
     const s = c / 255;
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
@@ -41,27 +56,35 @@ function relativeLuminance([r, g, b]: [number, number, number, number]): number 
 }
 
 export function computeContrastRatio(fgColor: string, bgColor: string): number | null {
-  const fg = parseRgba(fgColor);
-  const bg = parseRgba(bgColor);
-  if (!fg || !bg) return null;
-  const l1 = relativeLuminance(fg);
-  const l2 = relativeLuminance(bg);
+  const fgRaw = parseRgba(fgColor);
+  const bgRaw = parseRgba(bgColor);
+  if (!fgRaw || !bgRaw) return null;
+  const opaqueBg = bgRaw[3] < 1 ? compositeOver(bgRaw, [255, 255, 255, 1]) : bgRaw;
+  const effectiveFg = fgRaw[3] < 1 ? compositeOver(fgRaw, opaqueBg) : fgRaw;
+  const l1 = relativeLuminance(effectiveFg);
+  const l2 = relativeLuminance(opaqueBg);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return Math.round(((lighter + 0.05) / (darker + 0.05)) * 100) / 100;
 }
 
 export function getEffectiveBackgroundColor(el: Element, win: Window): string {
+  const layers: Rgba[] = [];
   let cur: Element | null = el;
   while (cur) {
     const bg = win.getComputedStyle(cur).backgroundColor;
     const parsed = parseRgba(bg);
-    if (parsed && parsed[3] > 0.05) {
-      return bg;
+    if (parsed && parsed[3] > 0) {
+      layers.push(parsed);
+      if (parsed[3] >= 0.999) break;
     }
     cur = cur.parentElement;
   }
-  return 'rgb(255, 255, 255)';
+  let acc: Rgba = [255, 255, 255, 1];
+  for (let i = layers.length - 1; i >= 0; i--) {
+    acc = compositeOver(layers[i]!, acc);
+  }
+  return `rgb(${Math.round(acc[0])}, ${Math.round(acc[1])}, ${Math.round(acc[2])})`;
 }
 
 export function getStackingContextReasons(style: CSSStyleDeclaration): string[] {
@@ -166,10 +189,17 @@ export function findClippingAncestors(el: Element, win: Window): ClippingAncesto
       const left = clipsX ? Math.max(0, Math.round(cRect.left - rect.left)) : 0;
       const right = clipsX ? Math.max(0, Math.round(rect.right - cRect.right)) : 0;
       if (top > 2 || bottom > 2 || left > 2 || right > 2) {
+        const clippedHoriz = left > 2 || right > 2;
+        const clippedVert = top > 2 || bottom > 2;
+        const canScrollX = /^(auto|scroll)$/.test(style.overflowX) && cur.scrollWidth > cur.clientWidth + 1;
+        const canScrollY = /^(auto|scroll)$/.test(style.overflowY) && cur.scrollHeight > cur.clientHeight + 1;
+        const scrollable =
+          (!clippedHoriz || canScrollX) && (!clippedVert || canScrollY);
         results.push({
           selector: buildSelector(cur),
           overflowX: style.overflowX,
           overflowY: style.overflowY,
+          scrollable,
           clippedPx: { top, right, bottom, left },
         });
       }
@@ -235,7 +265,7 @@ export function layoutAudit(doc: Document = document, win: Window = window): Lay
       continue;
     }
 
-    const clips = findClippingAncestors(el, win);
+    const clips = findClippingAncestors(el, win).filter(c => !c.scrollable);
     const firstClip = clips[0];
     if (firstClip) {
       const target = buildSemanticTarget(el);
@@ -424,6 +454,53 @@ function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: 
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+interface TraceListener {
+  onFetch: () => void;
+  onConsoleError: (msg: string) => void;
+}
+
+interface WindowTapState {
+  listeners: Set<TraceListener>;
+  origFetch: typeof fetch;
+  origConsoleError: typeof console.error;
+}
+
+const windowTaps = new WeakMap<Window, WindowTapState>();
+
+function subscribeTraceTap(win: Window, listener: TraceListener): () => void {
+  let state = windowTaps.get(win);
+  if (!state) {
+    const origFetch = win.fetch;
+    const origConsoleError = console.error;
+    const listeners = new Set<TraceListener>();
+    state = { listeners, origFetch, origConsoleError };
+    windowTaps.set(win, state);
+
+    win.fetch = (async (...args: Parameters<typeof fetch>) => {
+      for (const l of listeners) l.onFetch();
+      return origFetch.apply(win, args);
+    }) as typeof fetch;
+
+    console.error = (...args: unknown[]) => {
+      const msg = args.map(a => String(a)).join(' ').slice(0, 200);
+      for (const l of listeners) l.onConsoleError(msg);
+      origConsoleError.apply(console, args);
+    };
+  }
+
+  state.listeners.add(listener);
+  return () => {
+    const current = windowTaps.get(win);
+    if (!current) return;
+    current.listeners.delete(listener);
+    if (current.listeners.size === 0) {
+      win.fetch = current.origFetch;
+      console.error = current.origConsoleError;
+      windowTaps.delete(win);
+    }
+  };
+}
+
 export async function actAndTrace(
   input: ActAndTraceInput,
   doc: Document = document,
@@ -494,17 +571,14 @@ export async function actAndTrace(
     characterData: true,
   });
 
-  const origFetch = win.fetch;
-  win.fetch = (async (...args: Parameters<typeof fetch>) => {
-    networkStarted++;
-    return origFetch.apply(win, args);
-  }) as typeof fetch;
-
-  const origConsoleError = console.error;
-  console.error = (...args: unknown[]) => {
-    consoleErrors.push(args.map(a => String(a)).join(' ').slice(0, 200));
-    origConsoleError.apply(console, args);
-  };
+  const detachTap = subscribeTraceTap(win, {
+    onFetch: () => {
+      networkStarted++;
+    },
+    onConsoleError: msg => {
+      consoleErrors.push(msg);
+    },
+  });
 
   try {
     if (input.action === 'click') {
@@ -526,8 +600,7 @@ export async function actAndTrace(
     await new Promise(resolve => setTimeout(resolve, settleMs));
   } finally {
     observer.disconnect();
-    win.fetch = origFetch;
-    console.error = origConsoleError;
+    detachTap();
   }
 
   const urlAfter = redactUrl(win.location.href);

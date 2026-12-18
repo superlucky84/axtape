@@ -45,6 +45,13 @@ export function bugtapeVitePlugin(options: BugtapeVitePluginOptions = {}): Plugi
     name: 'bugtape:dev-bridge',
     apply: 'serve',
 
+    config(userConfig) {
+      if (options.remote && userConfig.server?.host === undefined) {
+        return { server: { host: true } };
+      }
+      return undefined;
+    },
+
     configureServer(server) {
       bridge = new BugtapeBridge({
         lan: Boolean(options.remote),

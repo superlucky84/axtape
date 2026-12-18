@@ -37,7 +37,7 @@ Build **bugtape**, a framework-agnostic Agentic Experience (AX) tool that gives 
 
 ### Ecosystem Adapters & Proof Demo
 - **RQ-9 (Optional Tier-2 Deep Adapters)**: `bugtape` MUST define a clean adapter extension interface so framework-specific packages (`@bugtape/adapter-lithent`, `@bugtape/adapter-state-ref`) can enrich tapes with scheduler-idle `waitForStable()`, causal render traces, and path-level state write journals without bloating the universal core.
-- **RQ-10 (Flagship Before/After Showcase)**: Before public launch, the repository MUST include a runnable **React/Next.js** showcase app demonstrating the 30-second viral workflow (mobile/viewport occlusion bug → Live Pair-Debug → 1-turn AI fix → `bugtape repro` Playwright regression test) with measurable token and turn-count comparison against raw Playwright/Chrome MCP.
+- **RQ-10 (Flagship Before/After Showcase)**: Before public launch, the repository MUST include a runnable **React 19 + Vite** showcase app (`examples/react-checkout-demo`; Next.js App Router example deferred to `v0.2`) demonstrating the 30-second viral workflow (mobile/viewport occlusion bug → Live Pair-Debug → 1-turn AI fix → `bugtape repro` Playwright regression test) with measurable token and turn-count comparison against raw DOM/Playwright snapshots.
 
 ---
 
