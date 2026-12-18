@@ -13,6 +13,7 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
 - **Pass Criteria**:
   - Agent retrieves the `bugtape@1` tape via `bugtape_get_latest_tape` in 1 call (response <= 600 tokens).
   - Tape identifies `CLICK_OCCLUDED` with exact target and blocker selectors without needing screenshots or DOM dumps.
+  - Calling `bugtape_inspect_styles` on a clipped or z-index-blocked element returns exact box model, flex/grid ancestor chain, stacking-context creator, and clipping edges.
   - Running `vite build` produces **0 B** of dev overlay or WebSocket code in production output.
 
 ## M-2 — Real iOS Device / In-App WebView QR Live Pairing
@@ -42,11 +43,11 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
 - **Covers**: `RQ-8`
 - **Steps**:
   1. Save a tape from `M-1` or `M-3` to `.bugtape/tapes/sample.json`.
-  2. Run `npx bugtape repro .bugtape/tapes/sample.json` against the buggy app.
+  2. Run `npx bugtape repro .bugtape/tapes/sample.json --screenshot .bugtape/repro-before.png` against the buggy app.
   3. Apply the fix and re-run `npx bugtape repro .bugtape/tapes/sample.json --export-test tests/repro.spec.ts`.
   4. Run `npx playwright test tests/repro.spec.ts` independently (without `bugtape` running).
 - **Pass Criteria**:
-  - Replay reports `REPRODUCED` before the fix and `FIXED` after the fix.
+  - Replay reports `REPRODUCED` before the fix, writes a valid PNG screenshot, and reports `FIXED` after the fix.
   - Exported `tests/repro.spec.ts` is clean, readable, has no runtime dependency on `bugtape`, and passes under Playwright.
 
 ## M-5 — Flagship 30-Second Demo & Token Comparison Benchmark

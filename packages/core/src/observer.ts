@@ -1,0 +1,286 @@
+import type {
+  BugTapeAdapter,
+  BugTapeEnv,
+  BugTapeEvent,
+  BugTapeSource,
+  BugTapeV1,
+  LayoutAnomaly,
+} from './schema.js';
+import {
+  RingBuffer,
+  makeTapeId,
+  parseUserAgentFamily,
+  redactPath,
+  redactSensitiveText,
+  redactUrl,
+} from './ring-buffer.js';
+import { buildSemanticTarget, isBugtapeInternalElement } from './selector.js';
+import { checkElementOcclusion, layoutAudit } from './probes.js';
+
+export interface LiveObserverOptions {
+  source?: BugTapeSource;
+  maxEvents?: number;
+  adapters?: BugTapeAdapter[];
+  onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
+}
+
+export class LiveObserver {
+  private readonly events: RingBuffer<BugTapeEvent>;
+  private readonly runtimeAnomalies: RingBuffer<LayoutAnomaly>;
+  private readonly source: BugTapeSource;
+  private readonly adapters: BugTapeAdapter[];
+  private readonly onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
+  private readonly startTime = Date.now();
+  private started = false;
+  private cleanups: Array<() => void> = [];
+
+  constructor(options: LiveObserverOptions = {}) {
+    this.source = options.source ?? 'dev-live';
+    this.events = new RingBuffer<BugTapeEvent>(options.maxEvents ?? 80);
+    this.runtimeAnomalies = new RingBuffer<LayoutAnomaly>(20);
+    this.adapters = options.adapters ?? [];
+    this.onAnomaly = options.onAnomaly;
+  }
+
+  private nowOffset(): number {
+    return Date.now() - this.startTime;
+  }
+
+  start(win: Window = window, doc: Document = document): void {
+    if (this.started) return;
+    this.started = true;
+
+    const handleClick = (event: MouseEvent) => {
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (!targetEl || isBugtapeInternalElement(targetEl)) return;
+      const target = buildSemanticTarget(targetEl);
+      const occ = checkElementOcclusion(targetEl, doc, win);
+      this.events.push({
+        t: this.nowOffset(),
+        kind: event.type === 'pointerdown' ? 'tap' : 'click',
+        target,
+        point: { x: Math.round(event.clientX), y: Math.round(event.clientY) },
+        ...(occ.occluded && occ.blocker ? { occludedBy: occ.blocker } : {}),
+      });
+      if (occ.occluded && occ.blocker) {
+        this.pushRuntimeAnomaly({
+          code: 'CLICK_OCCLUDED',
+          severity: 'error',
+          target,
+          blocker: occ.blocker,
+          detail: `Click on ${target.selector} was occluded by ${occ.blocker.selector}.`,
+        });
+      }
+    };
+
+    const handleInput = (event: Event) => {
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (!targetEl || isBugtapeInternalElement(targetEl)) return;
+      const length =
+        targetEl instanceof HTMLInputElement || targetEl instanceof HTMLTextAreaElement
+          ? targetEl.value.length
+          : (targetEl.textContent?.length ?? 0);
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'input',
+        target: buildSemanticTarget(targetEl),
+        length,
+        redacted: true,
+      });
+    };
+
+    const handleError = (event: ErrorEvent) => {
+      const msg = redactSensitiveText(event.message || 'Uncaught error', 200);
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'error',
+        message: msg,
+        ...(event.filename ? { source: redactPath(event.filename) } : {}),
+      });
+      this.pushRuntimeAnomaly({
+        code: 'UNCAUGHT_ERROR',
+        severity: 'error',
+        detail: msg,
+      });
+    };
+
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      const msg = redactSensitiveText(String(event.reason ?? 'Unhandled rejection'), 200);
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'error',
+        message: msg,
+      });
+      this.pushRuntimeAnomaly({
+        code: 'UNCAUGHT_ERROR',
+        severity: 'error',
+        detail: msg,
+      });
+    };
+
+    const handlePopstate = () => {
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'nav',
+        to: redactPath(win.location.href),
+      });
+    };
+
+    const handleVisualViewport = () => {
+      const vv = win.visualViewport;
+      if (!vv) return;
+      const keyboardInsetPx = Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop));
+      const active = doc.activeElement;
+      let focusedOccluded = false;
+      if (
+        keyboardInsetPx > 80 &&
+        active &&
+        !isBugtapeInternalElement(active) &&
+        /^(input|textarea|select)$/i.test(active.tagName)
+      ) {
+        focusedOccluded = active.getBoundingClientRect().bottom > vv.offsetTop + vv.height;
+      }
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'viewport',
+        visualHeight: Math.round(vv.height),
+        keyboardInsetPx,
+        focusedOccluded,
+      });
+    };
+
+    doc.addEventListener('click', handleClick, true);
+    doc.addEventListener('input', handleInput, true);
+    win.addEventListener('error', handleError);
+    win.addEventListener('unhandledrejection', handleRejection);
+    win.addEventListener('popstate', handlePopstate);
+    win.visualViewport?.addEventListener('resize', handleVisualViewport);
+
+    // Wrap fetch safely to log metadata only (no headers or bodies)
+    const origFetch = win.fetch.bind(win);
+    const wrappedFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      // Skip internal bugtape bridge traffic
+      if (urlStr.includes('/__bugtape')) {
+        return origFetch(input, init);
+      }
+      const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
+      const t0 = performance.now();
+      try {
+        const res = await origFetch(input, init);
+        const durationMs = Math.round(performance.now() - t0);
+        const path = redactPath(urlStr);
+        this.events.push({
+          t: this.nowOffset(),
+          kind: 'network',
+          method,
+          path,
+          status: res.status,
+          durationMs,
+          ok: res.ok,
+        });
+        if (!res.ok) {
+          this.pushRuntimeAnomaly({
+            code: 'HTTP_ERROR',
+            severity: 'error',
+            detail: `${method} ${path} returned HTTP ${res.status} (${durationMs}ms).`,
+          });
+        }
+        return res;
+      } catch (err) {
+        const durationMs = Math.round(performance.now() - t0);
+        const path = redactPath(urlStr);
+        this.events.push({
+          t: this.nowOffset(),
+          kind: 'network',
+          method,
+          path,
+          status: 0,
+          durationMs,
+          ok: false,
+        });
+        this.pushRuntimeAnomaly({
+          code: 'HTTP_ERROR',
+          severity: 'error',
+          detail: `${method} ${path} network failure (${redactSensitiveText(String(err), 120)}).`,
+        });
+        throw err;
+      }
+    };
+    win.fetch = wrappedFetch as typeof fetch;
+
+    this.cleanups.push(
+      () => doc.removeEventListener('click', handleClick, true),
+      () => doc.removeEventListener('input', handleInput, true),
+      () => win.removeEventListener('error', handleError),
+      () => win.removeEventListener('unhandledrejection', handleRejection),
+      () => win.removeEventListener('popstate', handlePopstate),
+      () => win.visualViewport?.removeEventListener('resize', handleVisualViewport),
+      () => {
+        win.fetch = origFetch;
+      },
+    );
+  }
+
+  stop(): void {
+    for (const fn of this.cleanups) fn();
+    this.cleanups = [];
+    this.started = false;
+  }
+
+  private pushRuntimeAnomaly(anomaly: LayoutAnomaly): void {
+    this.runtimeAnomalies.push(anomaly);
+    this.onAnomaly?.(this.runtimeAnomalies.toArray());
+  }
+
+  snapshotEnv(win: Window = window): BugTapeEnv {
+    const vv = win.visualViewport;
+    return {
+      url: redactUrl(win.location.href),
+      userAgentFamily: parseUserAgentFamily(win.navigator.userAgent || ''),
+      viewport: {
+        width: win.innerWidth,
+        height: win.innerHeight,
+        dpr: Math.round((win.devicePixelRatio || 1) * 100) / 100,
+      },
+      ...(vv
+        ? {
+            visualViewport: {
+              width: Math.round(vv.width),
+              height: Math.round(vv.height),
+              offsetTop: Math.round(vv.offsetTop),
+              scale: Math.round(vv.scale * 100) / 100,
+              keyboardInsetPx: Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop)),
+            },
+          }
+        : {}),
+    };
+  }
+
+  exportTape(note?: string, win: Window = window, doc: Document = document): BugTapeV1 {
+    const audit = layoutAudit(doc, win);
+    const mergedAnomalies = [...audit.anomalies, ...this.runtimeAnomalies.toArray()].slice(0, 30);
+
+    let adapterTraces: Record<string, unknown> | undefined;
+    if (this.adapters.length > 0) {
+      adapterTraces = {};
+      for (const adapter of this.adapters) {
+        if (adapter.captureTurnTrace) {
+          adapterTraces[adapter.name] = adapter.captureTurnTrace();
+        }
+      }
+    }
+
+    return {
+      schema: 'bugtape@1',
+      id: makeTapeId(),
+      createdAt: new Date().toISOString(),
+      source: this.source,
+      ...(note ? { note: redactSensitiveText(note, 200) } : {}),
+      env: this.snapshotEnv(win),
+      events: this.events.toArray(),
+      anomalies: mergedAnomalies,
+      ...(adapterTraces ? { adapterTraces } : {}),
+    };
+  }
+}

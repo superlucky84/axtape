@@ -1,0 +1,7 @@
+node_modules
+dist
+.bugtape
+*.tsbuildinfo
+playwright-report
+test-results
+.DS_Store

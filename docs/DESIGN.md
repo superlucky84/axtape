@@ -131,11 +131,19 @@ Executes or observes a single interaction and returns a causal summary within a 
 2. Tracks DOM mutations (`MutationObserver` count/summary), `fetch`/`XHR` starts/completions, and `console.error` / `window.onerror` during the settle window.
 3. Flags `DEAD_CLICK` when a button/link click produces zero navigation, zero DOM mutations, zero network activity, and zero state-adapter writes.
 
-### 3.4 Human-AI Pair Overlay (Dev-Only)
+### 3.4 `inspectStyles(selector)` (CSS X-Ray)
+Provides targeted CSS root-cause diagnostics (~250–400 tokens) so agents do not have to guess from screenshots why a layout broke:
+- **Box model & sizing**: `rect`, `margin`, `padding`, `border`, `boxSizing`, `display`, `position`, `overflowX`/`overflowY`, and `scrollWidth > clientWidth` / `scrollHeight > clientHeight` overflow flags.
+- **Flex/Grid ancestor chain**: walks up to the nearest flex/grid containers (max 4 ancestors), reporting `display`, `flexDirection`, `flexWrap`, `minWidth`, `minHeight`, `alignItems`, `justifyContent`, `gap`, and `gridTemplateColumns` so agents immediately spot missing `min-width: 0` or flex shrinking traps.
+- **Stacking context chain**: walks ancestors and flags every node creating a new stacking context (`position != static && zIndex != auto`, `opacity < 1`, `transform != none`, `filter != none`, `isolation: isolate`, `contain: layout|paint`) so agents see why a `z-index` failed.
+- **Clipping ancestors**: flags any ancestor with `overflow: hidden|clip|auto|scroll` whose rect clips the target element, reporting clipped edges (`top`/`right`/`bottom`/`left` px).
+- **Typography & contrast**: computed `fontSize`, `lineHeight`, `color`, effective `backgroundColor`, and WCAG contrast ratio.
+
+### 3.5 Human-AI Pair Overlay (Dev-Only)
 A minimal Shadow DOM floating pill (`<bugtape-pill>`, dev-only, 0B in prod) showing:
 - Connection indicator (`Connected to local MCP` / `QR Paired`)
 - Anomaly counter badge
-- One-click **"Send to Agent"** button (freezes the current rolling tape, attaches an optional 1-line human note, and pushes it to the MCP bridge as the latest active tape).
+- One-click **"Send to Agent"** button (freezes the current rolling tape, attaches an optional 1-line human note or optional user-supplied screenshot, and pushes it to the MCP bridge as the latest active tape).
 
 ---
 
@@ -150,6 +158,7 @@ Designed to be compact, deterministic, and self-repairable:
 | `bugtape_get_latest_tape` | Fetch the latest human-sent or active `bugtape@1` flight tape (with anomalies summarized first) | ~300–600 tokens |
 | `bugtape_layout_audit` | Run live `layoutAudit()` on a target session | ~200–400 tokens |
 | `bugtape_scroll_map` | Inspect nested scroll containers & sticky overlays on a target session | ~200 tokens |
+| `bugtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
 | `bugtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
 | `bugtape_save_tape` | Persist the active tape to `.bugtape/tapes/<id>.json` for `bugtape repro` | ~100 tokens |
 
@@ -175,7 +184,8 @@ All MCP errors return `{ code, message, suggested_action }` (e.g., `NO_CONNECTED
 1. Reads a `bugtape@1` JSON file.
 2. Launches Playwright with the exact recorded `viewport` / `dpr` (and simulated `visualViewport` height when reproducing mobile keyboard bugs).
 3. Replays navigation and semantic interactions step-by-step, comparing observed anomalies against the recorded tape (`REPRODUCED` vs `FIXED` vs `DIVERGED`).
-4. `--export-test <path>` generates a clean, human-readable `.spec.ts` Playwright regression test with zero runtime dependency on `bugtape`.
+4. `--screenshot <path>` captures a real pixel PNG at the anomaly/final step for hybrid visual verification alongside the structured JSON trace.
+5. `--export-test <path>` generates a clean, human-readable `.spec.ts` Playwright regression test with zero runtime dependency on `bugtape`.
 
 ---
 
@@ -205,15 +215,15 @@ export interface BugTapeAdapter {
   - *Decision*: Dev pairing/MCP/overlay ships exclusively in dev builds (0B in prod); production `@bugtape/recorder` is write-only, PII-redacted by default, and capped at <= 2.5 KB Brotli.
   - *Rationale*: Eliminates security and bundle-size objections for production adoption.
   - *Validation*: Phase 3 & Phase 5 bundle size and redaction hardening tests (`M-3`).
-- [ ] **DC-3 (`TBD`): Package publishing layout — single `bugtape` subpath package vs. scoped `@bugtape/*` monorepo packages.**
-  - *Options*: (A) Single `bugtape` package with subpaths (`bugtape/vite`, `bugtape/recorder`, `bugtape/mcp`, `bugtape/repro`, `bugtape/adapter-lithent`) for minimal install friction (`npm i -D bugtape`), OR (B) Scoped `@bugtape/*` packages for strict dependency isolation (e.g., keeping Playwright out of browser-only installs).
-  - *Proposed default*: Monorepo workspace internally, publishing `bugtape` (CLI + MCP + Vite + lightweight browser entries) + `bugtape-repro` (optional Playwright peer) + `@bugtape/recorder` (ultra-tiny prod dependency). Pending confirmation before Phase 1 scaffolding.
-  - *Validation*: Phase 1 packaging & install smoke test.
-- [ ] **DC-4 (`TBD`): Remote QR pairing transport when LAN P2P is blocked.**
-  - *Options*: (A) LAN IP WebSocket only in v0.1 (`--lan`), with explicit warning if unreachable, OR (B) LAN IP default + optional opt-in tunnel flag (`--tunnel cloudflared`) for restrictive corporate Wi-Fi.
-  - *Proposed default*: (A) LAN IP first in Phase 2, keeping tunnel integration behind an optional Phase 4 flag to avoid external binary/network coupling in MVP. Pending confirmation.
+- [x] **DC-3 (Closed): Monorepo workspace with cleanly separated packages.**
+  - *Decision*: Use a pnpm workspace (`packages/core`, `packages/bridge`, `packages/vite`, `packages/mcp`, `packages/recorder`, `packages/repro`) with scoped packages (`@bugtape/*`) plus a thin `bugtape` CLI entry.
+  - *Rationale*: Isolates browser-only production `@bugtape/recorder` (0 deps, <= 2.5 KB Brotli) from Node/Playwright dev tooling (`@bugtape/bridge`, `@bugtape/mcp`, `@bugtape/repro`) while keeping internal development ergonomic.
+  - *Validation*: Phase 1 workspace build, typecheck, and Vite production bundle 0B check (`M-1`).
+- [x] **DC-4 (Closed): LAN IP WebSocket + ephemeral token first for QR mobile pairing.**
+  - *Decision*: Implement `--lan` local IP WebSocket pairing with ephemeral 256-bit tokens (15-min TTL) in Phase 2; defer optional external tunnel integration (`--tunnel`) to a future opt-in release.
+  - *Rationale*: Avoids third-party binary/network coupling in MVP while supporting real iOS Safari and In-App WebViews on the same Wi-Fi immediately.
   - *Validation*: Phase 2 & `M-2` iOS WebView manual verification.
-- [ ] **DC-5 (`TBD`): MCP transport default (`stdio` vs. Streamable HTTP inside Vite dev server).**
-  - *Options*: (A) Both — Vite dev server hosts the local bridge HTTP/WS endpoint, while `bugtape mcp` runs as a thin `stdio` MCP proxy that connects to the running local bridge (works seamlessly with Claude Code, Codex, and Antigravity regardless of restart timing).
-  - *Proposed default*: (A) Thin `stdio` MCP client + persistent local bridge hub. Pending confirmation before Phase 1.
+- [x] **DC-5 (Closed): Local HTTP/WS Bridge Hub + thin `stdio` MCP server.**
+  - *Decision*: Run a local bridge hub on `127.0.0.1` (standalone or mounted inside `@bugtape/vite` dev middleware) and expose `bugtape-mcp` as a thin `stdio` MCP server that talks to the bridge over local HTTP.
+  - *Rationale*: Works seamlessly with Claude Code, Codex CLI, and Antigravity without dropping the MCP connection when the Vite dev server restarts.
   - *Validation*: Phase 1 & Phase 6 MCP end-to-end integration tests (`M-1`).

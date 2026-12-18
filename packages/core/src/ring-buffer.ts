@@ -1,0 +1,99 @@
+export class RingBuffer<T> {
+  private readonly items: T[] = [];
+  private readonly capacity: number;
+
+  constructor(capacity = 80) {
+    this.capacity = Math.max(1, capacity);
+  }
+
+  push(item: T): void {
+    if (this.items.length >= this.capacity) {
+      this.items.shift();
+    }
+    this.items.push(item);
+  }
+
+  toArray(): T[] {
+    return this.items.slice();
+  }
+
+  clear(): void {
+    this.items.length = 0;
+  }
+
+  get size(): number {
+    return this.items.length;
+  }
+}
+
+export function truncateText(input: string, maxLen: number): string {
+  const normalized = input.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxLen) return normalized;
+  return `${normalized.slice(0, Math.max(0, maxLen - 1))}…`;
+}
+
+const SENSITIVE_PATTERNS: RegExp[] = [
+  /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, // email
+  /\b(?:\d[ -]*?){13,19}\b/g, // credit card-like digit runs
+  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, // JWT
+  /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+\b/gi, // Authorization tokens
+];
+
+export function redactSensitiveText(input: string, maxLen = 200): string {
+  let out = input;
+  for (const pattern of SENSITIVE_PATTERNS) {
+    out = out.replace(pattern, '[REDACTED]');
+  }
+  return truncateText(out, maxLen);
+}
+
+export function redactUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    const keys = Array.from(parsed.searchParams.keys());
+    if (keys.length === 0) {
+      return `${parsed.origin}${parsed.pathname}`;
+    }
+    const redactedQuery = keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
+    return `${parsed.origin}${parsed.pathname}?${redactedQuery}`;
+  } catch {
+    return rawUrl.split('?')[0] ?? rawUrl;
+  }
+}
+
+export function redactPath(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    return parsed.pathname;
+  } catch {
+    return rawUrl.split('?')[0] ?? rawUrl;
+  }
+}
+
+export function parseUserAgentFamily(ua: string): string {
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    const iosMatch = ua.match(/OS (\d+)_/);
+    const ver = iosMatch?.[1] ? ` ${iosMatch[1]}` : '';
+    if (!/Safari/i.test(ua) || /CriOS|FxiOS|KAKAOTALK|Instagram|Line|FBAN|FBAV/i.test(ua)) {
+      return `iOS WebView${ver}`;
+    }
+    return `iOS Safari${ver}`;
+  }
+  if (/Android/i.test(ua)) {
+    if (/; wv\)/i.test(ua)) return 'Android WebView';
+    const chromeMatch = ua.match(/Chrome\/(\d+)/);
+    return `Android Chrome${chromeMatch?.[1] ? ` ${chromeMatch[1]}` : ''}`;
+  }
+  const chromeMatch = ua.match(/Chrome\/(\d+)/);
+  if (chromeMatch?.[1]) return `Chrome ${chromeMatch[1]}`;
+  const firefoxMatch = ua.match(/Firefox\/(\d+)/);
+  if (firefoxMatch?.[1]) return `Firefox ${firefoxMatch[1]}`;
+  const safariMatch = ua.match(/Version\/(\d+).*Safari/);
+  if (safariMatch?.[1]) return `Safari ${safariMatch[1]}`;
+  return 'Browser';
+}
+
+export function makeTapeId(): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `bt_${Date.now().toString(36)}_${rand}`;
+}

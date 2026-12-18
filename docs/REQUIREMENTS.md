@@ -22,7 +22,9 @@ Build **bugtape**, a framework-agnostic Agentic Experience (AX) tool that gives 
   - `layoutAudit`: overlapping/occluded interactive elements, clipped text/buttons, horizontal overflow, off-screen focus traps.
   - `scrollMap`: nested scroll containers, scroll positions, sticky/fixed headers and footers that reduce effective hit area.
   - `actAndTrace`: cause-and-effect trace for a user or agent action (resolved target element, hit-test occlusion check via `elementsFromPoint`, resulting network requests, console errors, and DOM mutation summary).
+  - `inspectStyles`: CSS X-ray diagnostic for a target selector returning its box model, flex/grid ancestor chain, stacking-context creator chain (`z-index`, `transform`, `opacity`, `isolation`), overflow-clipping ancestors, and computed typography/color contrast.
   - `visualViewport` tracking: soft-keyboard height changes and occluded focused inputs on mobile viewports.
+  - Hybrid visual capture (dev-only / replay): optional screenshot attachment on the dev pair overlay and `bugtape repro --screenshot` pixel capture so agents combine exact geometry/CSS JSON with real rendered visuals when needed.
 
 ### Local MCP Bridge & Mobile WebView Pairing
 - **RQ-4 (First-Class Local MCP Bridge)**: `bugtape` MUST expose a local MCP server (`@bugtape/mcp`, connectable from Claude Code, Codex, Antigravity, and Vite dev middleware) providing read/inspect/pair tools (`get_latest_tape`, `layout_audit`, `scroll_map`, `act_and_trace`, `list_sessions`) with structured, self-repairable error payloads.
