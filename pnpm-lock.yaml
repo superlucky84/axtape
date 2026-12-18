@@ -57,6 +57,17 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/recorder: {}
+
+  packages/repro:
+    dependencies:
+      '@bugtape/core':
+        specifier: workspace:*
+        version: link:../core
+      playwright-core:
+        specifier: '>=1.40.0'
+        version: 1.66.0
+
   packages/vite:
     dependencies:
       '@bugtape/bridge':

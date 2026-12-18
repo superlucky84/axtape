@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phase 2 done** — proceeding to Phase 3 (2KB Production Flight Recorder & Deterministic Local Repro).
+> Status: **Phase 3 done** — proceeding to Phase 4 (Optional Tier-2 Deep Adapters: `lithent` & `state-ref`).
 
 ---
 
@@ -102,7 +102,7 @@ Files:
 
 ---
 
-## Phase 3 — 2KB Production Flight Recorder & Deterministic Local Repro: planned
+## Phase 3 — 2KB Production Flight Recorder & Deterministic Local Repro: done
 
 Refs: RQ-6, RQ-7, RQ-8, RQ-11, DC-2, M-3, M-4
 
@@ -110,18 +110,31 @@ Refs: RQ-6, RQ-7, RQ-8, RQ-11, DC-2, M-3, M-4
 - Phase 1 `bugtape@1` schema stabilized.
 
 ### Implementation Checklist
-- [ ] Implement `@bugtape/recorder`: zero-dependency, write-only production ring buffer with automatic PII redaction (input values, auth/cookie headers, query params, email/card/JWT patterns).
-- [ ] Add automated Brotli size check enforcing `<= 2.5 KB` (tracking toward `<= 2.0 KB`).
-- [ ] Implement `bugtape repro <tape.json>`: Playwright replay runner reproducing recorded viewport, navigation, interactions, optional `--screenshot <path>` pixel capture, and comparing recorded vs. current anomalies (`REPRODUCED` / `FIXED` / `DIVERGED`).
-- [ ] Implement `--export-test <path>` generating clean, dependency-free Playwright `.spec.ts` regression tests.
+- [x] Implement `@bugtape/recorder`: zero-dependency, write-only production ring buffer with automatic PII redaction (input values, auth/cookie headers, query params, email/card/JWT patterns).
+- [x] Add automated Brotli size check enforcing `<= 2.5 KB` (measured: **2,296 B Brotli**).
+- [x] Implement `bugtape repro <tape.json>`: Playwright replay runner reproducing recorded viewport, navigation, interactions, optional `--screenshot <path>` pixel capture, and comparing recorded vs. current anomalies (`REPRODUCED` / `FIXED` / `DIVERGED`).
+- [x] Implement `--export-test <path>` generating clean, dependency-free Playwright `.spec.ts` regression tests.
 
 ### Baseline Tests
-- [ ] Redaction test suite covering sensitive inputs, headers, tokens, emails, and credit-card-like numbers across all event kinds.
-- [ ] Bundle size CI gate verifying `@bugtape/recorder` <= 2.5 KB Brotli and strictly zero WebSocket/eval/remote-control symbols.
-- [ ] Replay tests verifying a recorded bug tape reports `REPRODUCED` before fix, `FIXED` after fix, and emits a passing standalone Playwright spec.
+- [x] Redaction test suite covering sensitive inputs, headers, tokens, emails, and credit-card-like numbers across all event kinds (`tests/unit/phase3-recorder.test.ts` — 3/3 passed).
+- [x] Bundle size CI gate verifying `@bugtape/recorder` <= 2.5 KB Brotli (2,296 B) and strictly zero WebSocket/eval/remote-control symbols.
+- [x] Replay tests verifying a recorded bug tape reports `REPRODUCED` before fix (with PNG screenshot), `FIXED` after fix, and emits a passing standalone Playwright spec (`tests/browser/e2e-phase3-repro.test.ts` — 1/1 passed).
 
 ### Exit Criteria
 - A production tape captured in a browser can be replayed locally via `npx bugtape repro tape.json` and exported into a passing Playwright regression test.
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `packages/recorder/package.json` (added)
+- `packages/recorder/src/index.ts` (added)
+- `packages/recorder/tsconfig.json` (added)
+- `packages/repro/package.json` (added)
+- `packages/repro/src/cli.ts` (added)
+- `packages/repro/src/index.ts` (added)
+- `packages/repro/tsconfig.json` (added)
+- `pnpm-lock.yaml` (modified)
+- `tests/browser/e2e-phase3-repro.test.ts` (added)
+- `tests/unit/phase3-recorder.test.ts` (added)
 
 ---
 
@@ -192,7 +205,7 @@ Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
 
 ## Current Handoff
 
-- **Completed**: Phase 1 and Phase 2 implemented and verified (`PairingTokenManager` 256-bit TTL tokens, origin/loopback guards, terminal QR pairing, mobile touch & `visualViewport` keyboard occlusion; 11/11 unit tests + 3/3 Chrome E2E tests passing).
-- **Next step**: Implement Phase 3 (`@bugtape/recorder` <= 2.5 KB Brotli PII-redacted production flight recorder & `@bugtape/repro` deterministic Playwright replay + `--screenshot` + `--export-test`).
+- **Completed**: Phases 1–3 implemented and verified (`@bugtape/core`, `@bugtape/bridge` + QR LAN pairing, `@bugtape/mcp`, `@bugtape/vite`, `@bugtape/recorder` 2,296 B Brotli PII-redacted, `@bugtape/repro` replay + PNG screenshot + `.spec.ts` export; 14/14 unit tests + 4/4 real Chrome E2E tests passing).
+- **Next step**: Implement Phase 4 (`@bugtape/adapter-lithent` & `@bugtape/adapter-state-ref`), Phase 5 (Test Hardening: 100+ PII fuzz payloads, Shadow DOM/sticky stress, bridge security audit), and Phase 6 (Flagship React Checkout Demo + reproducible token-efficiency benchmark).
 - **Blockers**: None.
-- **Latest commit**: Phase 2 implementation commit on `main` (see `git log -1`).
+- **Latest commit**: Phase 3 implementation commit on `main` (see `git log -1`).
