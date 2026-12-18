@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phase 1 done** — ready to proceed to Phase 2 (Zero-USB Mobile & iOS WebView QR Pairing).
+> Status: **Phase 2 done** — proceeding to Phase 3 (2KB Production Flight Recorder & Deterministic Local Repro).
 
 ---
 
@@ -67,7 +67,7 @@ Files:
 
 ---
 
-## Phase 2 — Zero-USB Mobile & iOS WebView QR Pairing: planned
+## Phase 2 — Zero-USB Mobile & iOS WebView QR Pairing: done
 
 Refs: RQ-3, RQ-5, RQ-12, DC-4, M-2
 
@@ -76,17 +76,29 @@ Refs: RQ-3, RQ-5, RQ-12, DC-4, M-2
 - `DC-4` (LAN vs. optional tunnel strategy) confirmed.
 
 ### Implementation Checklist
-- [ ] Add `--lan` mode to the local bridge with ephemeral 256-bit pairing tokens (15-minute TTL, origin/token handshake check).
-- [ ] Print scannable terminal QR code pointing to the paired app URL with token bootstrap.
-- [ ] Implement `visualViewport` keyboard-inset tracking and `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` anomaly detection.
-- [ ] Ensure touch/tap hit-testing (`pointerdown`/`touchend`) accurately detects sticky-bar occlusion on mobile viewports.
+- [x] Add `--lan` mode to the local bridge with ephemeral 256-bit pairing tokens (15-minute TTL, origin/token handshake check).
+- [x] Print scannable terminal QR code pointing to the paired app URL with token bootstrap.
+- [x] Implement `visualViewport` keyboard-inset tracking and `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` anomaly detection.
+- [x] Ensure touch/tap hit-testing (`pointerdown`/`touchend`) accurately detects sticky-bar occlusion on mobile viewports.
 
 ### Baseline Tests
-- [ ] Unit/integration tests for token issuance, expiration, invalid-token rejection, and unauthorized origin rejection.
-- [ ] Mobile viewport Playwright tests simulating `visualViewport` shrink and confirming `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` emission.
+- [x] Unit/integration tests for token issuance, expiration, invalid-token rejection, and unauthorized origin rejection (`tests/unit/phase2-pairing.test.ts` — 3/3 passed).
+- [x] Mobile viewport Playwright tests simulating `visualViewport` shrink and confirming `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` emission (`tests/browser/e2e-phase2-mobile.test.ts` — 1/1 passed).
 
 ### Exit Criteria
 - Scanning the QR code from a real iOS browser/WebView streams live viewport and tap-occlusion telemetry to `bugtape mcp` without USB cables.
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `package.json` (modified)
+- `packages/bridge/package.json` (modified)
+- `packages/bridge/src/index.ts` (modified)
+- `packages/bridge/src/pairing.ts` (added)
+- `packages/core/src/observer.ts` (modified)
+- `packages/vite/src/index.ts` (modified)
+- `pnpm-lock.yaml` (modified)
+- `tests/browser/e2e-phase2-mobile.test.ts` (added)
+- `tests/unit/phase2-pairing.test.ts` (added)
 
 ---
 
@@ -180,7 +192,7 @@ Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
 
 ## Current Handoff
 
-- **Completed**: Phase 1 implemented and verified (`@bugtape/core`, `@bugtape/bridge`, `@bugtape/mcp`, `@bugtape/vite`, CSS X-ray `inspectStyles`, 8 unit tests + 2 real Chrome E2E tests + 0B production build check passing).
-- **Next step**: Begin Phase 2 (Zero-USB Mobile & iOS WebView QR Pairing: `--lan` ephemeral 256-bit token auth, terminal QR code, `visualViewport` keyboard occlusion & touch hit-test tests).
+- **Completed**: Phase 1 and Phase 2 implemented and verified (`PairingTokenManager` 256-bit TTL tokens, origin/loopback guards, terminal QR pairing, mobile touch & `visualViewport` keyboard occlusion; 11/11 unit tests + 3/3 Chrome E2E tests passing).
+- **Next step**: Implement Phase 3 (`@bugtape/recorder` <= 2.5 KB Brotli PII-redacted production flight recorder & `@bugtape/repro` deterministic Playwright replay + `--screenshot` + `--export-test`).
 - **Blockers**: None.
-- **Latest commit**: Phase 1 implementation commit on `main` (see `git log -1`).
+- **Latest commit**: Phase 2 implementation commit on `main` (see `git log -1`).

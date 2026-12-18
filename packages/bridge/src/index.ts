@@ -11,6 +11,24 @@ import type {
   SessionInfo,
   StructuredError,
 } from '@bugtape/core';
+import {
+  PairingTokenManager,
+  detectLanIp,
+  isAllowedOrigin,
+  isLoopbackAddress,
+  renderQrAscii,
+  type PairingInfo,
+} from './pairing.js';
+
+export {
+  PairingTokenManager,
+  detectLanIp,
+  isAllowedOrigin,
+  isLoopbackAddress,
+  renderQrAscii,
+  type PairingInfo,
+  type PairingTokenRecord,
+} from './pairing.js';
 
 interface ConnectedSession {
   info: SessionInfo;
@@ -27,6 +45,14 @@ interface PendingRpc {
 export interface BugtapeBridgeOptions {
   host?: string;
   port?: number;
+  /** Enable LAN QR pairing with ephemeral 256-bit tokens (default: false, strictly 127.0.0.1). */
+  lan?: boolean;
+  /** Explicit LAN hostname/IP override (defaults to auto-detected IPv4). */
+  lanHost?: string;
+  /** Pairing token TTL in ms (default: 15 minutes). */
+  pairingTtlMs?: number;
+  /** Require ephemeral token even for loopback WS connections (used for strict testing). */
+  requireTokenAlways?: boolean;
   rpcTimeoutMs?: number;
   tapesDir?: string;
   wsPath?: string;
@@ -36,29 +62,45 @@ export interface BugtapeBridgeOptions {
 export class BugtapeBridge {
   private readonly host: string;
   private readonly port: number;
+  private readonly lan: boolean;
+  private readonly lanHost: string;
+  private readonly requireTokenAlways: boolean;
   private readonly rpcTimeoutMs: number;
   private readonly tapesDir: string;
   private readonly wsPath: string;
   private readonly apiPrefix: string;
+  private readonly tokenManager: PairingTokenManager;
+  private readonly allowedOrigins: Set<string>;
 
   private readonly wss: WebSocketServer;
   private readonly sessions = new Map<string, ConnectedSession>();
   private readonly pendingRpcs = new Map<string, PendingRpc>();
   private lastPushedTape: { sessionId: string; tape: BugTapeV1 } | null = null;
   private server: http.Server | null = null;
+  private activePort: number | null = null;
 
   constructor(options: BugtapeBridgeOptions = {}) {
-    this.host = options.host ?? '127.0.0.1';
+    this.lan = Boolean(options.lan);
+    this.lanHost = options.lanHost ?? detectLanIp();
+    this.host = options.host ?? (this.lan ? '0.0.0.0' : '127.0.0.1');
     this.port = options.port ?? 4848;
+    this.requireTokenAlways = Boolean(options.requireTokenAlways);
     this.rpcTimeoutMs = options.rpcTimeoutMs ?? 5000;
     this.tapesDir = options.tapesDir ?? path.resolve(process.cwd(), '.bugtape', 'tapes');
     this.wsPath = options.wsPath ?? '/__bugtape/ws';
     this.apiPrefix = options.apiPrefix ?? '/__bugtape';
+    this.tokenManager = new PairingTokenManager(options.pairingTtlMs ?? 15 * 60 * 1000);
+    this.allowedOrigins = new Set<string>(['127.0.0.1', 'localhost', '::1']);
+    if (this.lan) {
+      this.allowedOrigins.add(this.lanHost.toLowerCase());
+    }
     this.wss = new WebSocketServer({ noServer: true });
     this.wss.on('connection', (ws, req) => this.handleWsConnection(ws, req));
   }
 
   private handleWsConnection(ws: WebSocket, req: http.IncomingMessage): void {
+    const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    const hasToken = Boolean(reqUrl.searchParams.get('token'));
     const sessionId = `s_${randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
     const record: ConnectedSession = {
@@ -67,7 +109,7 @@ export class BugtapeBridge {
         sessionId,
         url: req.headers.origin || 'unknown',
         userAgentFamily: 'Browser',
-        source: 'dev-live',
+        source: hasToken ? 'dev-remote-qr' : 'dev-live',
         connectedAt: now,
         lastSeenAt: now,
         viewport: { width: 0, height: 0, dpr: 1 },
@@ -130,15 +172,67 @@ export class BugtapeBridge {
     });
   }
 
+  private rejectUpgrade(socket: Duplex, statusCode: number, reason: string): void {
+    socket.write(
+      `HTTP/1.1 ${statusCode} ${reason}\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\n${reason}\r\n`,
+    );
+    socket.destroy();
+  }
+
   handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): boolean {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     if (reqUrl.pathname !== this.wsPath) {
       return false;
     }
+
+    const remoteAddr = req.socket.remoteAddress;
+    const fromLoopback = isLoopbackAddress(remoteAddr);
+    const origin = req.headers.origin;
+
+    if (!isAllowedOrigin(origin, this.allowedOrigins)) {
+      this.rejectUpgrade(socket, 403, 'Forbidden origin');
+      return true;
+    }
+
+    if (!this.lan && !fromLoopback) {
+      this.rejectUpgrade(socket, 403, 'LAN pairing disabled');
+      return true;
+    }
+
+    const token = reqUrl.searchParams.get('token');
+    const needsToken = this.requireTokenAlways || !fromLoopback;
+    if (needsToken && !this.tokenManager.validate(token)) {
+      this.rejectUpgrade(socket, 401, 'Invalid or expired pairing token');
+      return true;
+    }
+
     this.wss.handleUpgrade(req, socket, head, ws => {
       this.wss.emit('connection', ws, req);
     });
     return true;
+  }
+
+  async issuePairing(
+    options: { port?: number; protocol?: 'http' | 'https'; path?: string; ttlMs?: number } = {},
+  ): Promise<PairingInfo> {
+    const rec = this.tokenManager.issue(options.ttlMs);
+    const port = options.port ?? this.activePort ?? this.port;
+    const protocol = options.protocol ?? 'http';
+    const basePath = options.path ?? '/';
+    const sep = basePath.includes('?') ? '&' : '?';
+    const url = `${protocol}://${this.lanHost}:${port}${basePath}${sep}__bugtape_token=${rec.token}`;
+    const qrAscii = await renderQrAscii(url);
+    return {
+      url,
+      token: rec.token,
+      expiresAt: new Date(rec.expiresAt).toISOString(),
+      lanIp: this.lanHost,
+      qrAscii,
+    };
+  }
+
+  validatePairingToken(token: string | null | undefined, now?: number): boolean {
+    return this.tokenManager.validate(token, now);
   }
 
   listSessions(): SessionInfo[] {
@@ -256,10 +350,42 @@ export class BugtapeBridge {
       return false;
     }
 
+    // All HTTP control/MCP endpoints are strictly loopback-only!
+    if (!isLoopbackAddress(req.socket.remoteAddress)) {
+      this.sendJson(res, 403, {
+        error: {
+          code: 'INVALID_INPUT',
+          message: 'Control endpoints are accessible from localhost only.',
+          suggested_action: 'Connect via 127.0.0.1 for MCP/control requests.',
+        },
+      });
+      return true;
+    }
+
     const sub = reqUrl.pathname.slice(this.apiPrefix.length);
     try {
       if (req.method === 'GET' && sub === '/health') {
-        this.sendJson(res, 200, { ok: true, sessions: this.sessions.size });
+        this.sendJson(res, 200, { ok: true, sessions: this.sessions.size, lan: this.lan });
+        return true;
+      }
+
+      if (req.method === 'GET' && sub === '/pairing') {
+        if (!this.lan) {
+          this.sendJson(res, 400, {
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'LAN QR pairing is disabled.',
+              suggested_action: 'Enable remote: true in @bugtape/vite or lan: true in BugtapeBridge.',
+            },
+          });
+          return true;
+        }
+        const hostHeader = req.headers.host || '';
+        const headerPort = Number(hostHeader.split(':')[1]);
+        const info = await this.issuePairing({
+          port: Number.isFinite(headerPort) && headerPort > 0 ? headerPort : undefined,
+        });
+        this.sendJson(res, 200, info);
         return true;
       }
 
@@ -323,13 +449,22 @@ export class BugtapeBridge {
     server.on('upgrade', (req, socket, head) => {
       this.handleUpgrade(req, socket, head);
     });
+    server.once('listening', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        this.activePort = addr.port;
+      }
+    });
   }
 
-  async listen(port = this.port, host = this.host): Promise<{ host: string; port: number; baseUrl: string }> {
+  async listen(
+    port = this.port,
+    host = this.host,
+  ): Promise<{ host: string; port: number; baseUrl: string }> {
     if (this.server) {
       const addr = this.server.address();
       const resolvedPort = typeof addr === 'object' && addr ? addr.port : port;
-      return { host, port: resolvedPort, baseUrl: `http://${host}:${resolvedPort}` };
+      return { host, port: resolvedPort, baseUrl: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${resolvedPort}` };
     }
     const server = http.createServer(async (req, res) => {
       const handled = await this.handleHttpRequest(req, res);
@@ -346,7 +481,12 @@ export class BugtapeBridge {
     this.server = server;
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;
-    return { host, port: actualPort, baseUrl: `http://${host}:${actualPort}` };
+    this.activePort = actualPort;
+    return {
+      host,
+      port: actualPort,
+      baseUrl: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actualPort}`,
+    };
   }
 
   async close(): Promise<void> {

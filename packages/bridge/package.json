@@ -11,7 +11,11 @@
   "files": ["dist"],
   "dependencies": {
     "@bugtape/core": "workspace:*",
+    "qrcode": "^1.5.4",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.5"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

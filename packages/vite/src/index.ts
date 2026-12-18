@@ -7,6 +7,16 @@ import { BugtapeBridge } from '@bugtape/bridge';
 export interface BugtapeVitePluginOptions {
   /** Show the floating Shadow DOM <bugtape-pill> in dev mode (default: true). */
   showPill?: boolean;
+  /** Enable LAN QR pairing for zero-USB mobile / iOS WebView live pairing (default: false). */
+  remote?: boolean;
+  /** Optional explicit LAN host/IP for QR code URL. */
+  lanHost?: string;
+  /** Pairing token TTL in ms (default: 15 minutes). */
+  pairingTtlMs?: number;
+  /** Require ephemeral pairing token even on localhost (for strict testing). */
+  requireTokenAlways?: boolean;
+  /** Print terminal QR code on server start when remote: true (default: true). */
+  printQr?: boolean;
   /** Directory where bugtape_save_tape writes tapes (default: .bugtape/tapes). */
   tapesDir?: string;
   /** RPC timeout in ms (default: 5000). */
@@ -37,12 +47,29 @@ export function bugtapeVitePlugin(options: BugtapeVitePluginOptions = {}): Plugi
 
     configureServer(server) {
       bridge = new BugtapeBridge({
+        lan: Boolean(options.remote),
+        lanHost: options.lanHost,
+        pairingTtlMs: options.pairingTtlMs,
+        requireTokenAlways: options.requireTokenAlways,
         tapesDir: options.tapesDir,
         rpcTimeoutMs: options.rpcTimeoutMs,
       });
 
       if (server.httpServer && 'on' in server.httpServer) {
-        bridge.attachToServer(server.httpServer as import('node:http').Server);
+        const httpServer = server.httpServer as import('node:http').Server;
+        bridge.attachToServer(httpServer);
+
+        if (options.remote && options.printQr !== false) {
+          httpServer.once('listening', () => {
+            const addr = httpServer.address();
+            const port = addr && typeof addr === 'object' ? addr.port : 5173;
+            void bridge?.issuePairing({ port }).then(info => {
+              server.config.logger.info(
+                `\n[bugtape] Mobile / iOS WebView QR Pairing (expires ${info.expiresAt}):\n${info.url}\n${info.qrAscii}`,
+              );
+            });
+          });
+        }
       }
 
       server.middlewares.use((req, res, next) => {

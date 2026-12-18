@@ -50,14 +50,22 @@ export class LiveObserver {
     if (this.started) return;
     this.started = true;
 
-    const handleClick = (event: MouseEvent) => {
+    let lastTouchTapTime = 0;
+
+    const recordPointerOrClick = (event: MouseEvent | PointerEvent, kind: 'click' | 'tap') => {
       const targetEl = event.target instanceof Element ? event.target : null;
       if (!targetEl || isBugtapeInternalElement(targetEl)) return;
+      if (kind === 'click' && Date.now() - lastTouchTapTime < 450) {
+        return; // deduplicate synthetic click immediately following touch pointerdown
+      }
+      if (kind === 'tap') {
+        lastTouchTapTime = Date.now();
+      }
       const target = buildSemanticTarget(targetEl);
       const occ = checkElementOcclusion(targetEl, doc, win);
       this.events.push({
         t: this.nowOffset(),
-        kind: event.type === 'pointerdown' ? 'tap' : 'click',
+        kind,
         target,
         point: { x: Math.round(event.clientX), y: Math.round(event.clientY) },
         ...(occ.occluded && occ.blocker ? { occludedBy: occ.blocker } : {}),
@@ -68,8 +76,15 @@ export class LiveObserver {
           severity: 'error',
           target,
           blocker: occ.blocker,
-          detail: `Click on ${target.selector} was occluded by ${occ.blocker.selector}.`,
+          detail: `${kind === 'tap' ? 'Tap' : 'Click'} on ${target.selector} was occluded by ${occ.blocker.selector}.`,
         });
+      }
+    };
+
+    const handleClick = (event: MouseEvent) => recordPointerOrClick(event, 'click');
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') {
+        recordPointerOrClick(event, 'tap');
       }
     };
 
@@ -138,7 +153,18 @@ export class LiveObserver {
         !isBugtapeInternalElement(active) &&
         /^(input|textarea|select)$/i.test(active.tagName)
       ) {
-        focusedOccluded = active.getBoundingClientRect().bottom > vv.offsetTop + vv.height;
+        const rect = active.getBoundingClientRect();
+        const visibleBottom = vv.offsetTop + vv.height;
+        focusedOccluded = rect.bottom > visibleBottom;
+        if (focusedOccluded) {
+          const target = buildSemanticTarget(active);
+          this.pushRuntimeAnomaly({
+            code: 'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD',
+            severity: 'error',
+            target,
+            detail: `Focused input ${target.selector} bottom (${Math.round(rect.bottom)}px) is hidden below visualViewport (${Math.round(visibleBottom)}px, keyboard inset ${keyboardInsetPx}px).`,
+          });
+        }
       }
       this.events.push({
         t: this.nowOffset(),
@@ -150,11 +176,14 @@ export class LiveObserver {
     };
 
     doc.addEventListener('click', handleClick, true);
+    doc.addEventListener('pointerdown', handlePointerDown, true);
     doc.addEventListener('input', handleInput, true);
+    doc.addEventListener('focusin', handleVisualViewport, true);
     win.addEventListener('error', handleError);
     win.addEventListener('unhandledrejection', handleRejection);
     win.addEventListener('popstate', handlePopstate);
     win.visualViewport?.addEventListener('resize', handleVisualViewport);
+    win.visualViewport?.addEventListener('scroll', handleVisualViewport);
 
     // Wrap fetch safely to log metadata only (no headers or bodies)
     const origFetch = win.fetch.bind(win);
@@ -211,11 +240,14 @@ export class LiveObserver {
 
     this.cleanups.push(
       () => doc.removeEventListener('click', handleClick, true),
+      () => doc.removeEventListener('pointerdown', handlePointerDown, true),
       () => doc.removeEventListener('input', handleInput, true),
+      () => doc.removeEventListener('focusin', handleVisualViewport, true),
       () => win.removeEventListener('error', handleError),
       () => win.removeEventListener('unhandledrejection', handleRejection),
       () => win.removeEventListener('popstate', handlePopstate),
       () => win.visualViewport?.removeEventListener('resize', handleVisualViewport),
+      () => win.visualViewport?.removeEventListener('scroll', handleVisualViewport),
       () => {
         win.fetch = origFetch;
       },
