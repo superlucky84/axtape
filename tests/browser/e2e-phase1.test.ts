@@ -6,6 +6,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { build as viteBuild, createServer as createViteServer, type ViteDevServer } from 'vite';
 import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
 import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+import { resolveChromeExecutable } from './chrome-path.js';
 import type {
   ActAndTraceResult,
   BugTapeV1,
@@ -140,7 +141,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
-      executablePath: '/usr/bin/google-chrome',
+      executablePath: resolveChromeExecutable(),
       headless: true,
       args: ['--no-sandbox', '--disable-gpu'],
     });

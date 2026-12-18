@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { replayTape } from '../../packages/repro/dist/index.js';
 import type { BugTapeV1 } from '../../packages/core/dist/index.js';
+import { resolveChromeExecutable } from './chrome-path.js';
 
 function renderCheckoutPage(fixed: boolean, withRecorder = false): string {
   return `<!doctype html>
@@ -88,7 +89,7 @@ describe('Phase 3 E2E: @bugtape/recorder prod capture -> @bugtape/repro replay, 
     baseUrl = `http://127.0.0.1:${addr.port}`;
 
     browser = await chromium.launch({
-      executablePath: '/usr/bin/google-chrome',
+      executablePath: resolveChromeExecutable(),
       headless: true,
       args: ['--no-sandbox', '--disable-gpu'],
     });

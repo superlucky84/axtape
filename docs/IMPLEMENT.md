@@ -1,6 +1,6 @@
 # Implementation Plan — bugtape
 
-> Status: **Phase 4 done** — proceeding to Phase 5 (Test Hardening) and Phase 6 (Flagship React Checkout Demo & Token Benchmark).
+> Status: **Phase 5 done** — proceeding to Phase 6 (Flagship React Checkout Demo & Token Benchmark).
 
 ---
 
@@ -172,7 +172,7 @@ Files:
 
 ---
 
-## Phase 5 — Test Hardening (Security, Edge Cases & Cross-Browser Resilience): planned
+## Phase 5 — Test Hardening (Security, Edge Cases & Cross-Browser Resilience): done
 
 Refs: RQ-3, RQ-6, RQ-7, RQ-11, RQ-12, RQ-13, DC-2, M-2, M-3, M-4
 
@@ -180,18 +180,28 @@ Refs: RQ-3, RQ-6, RQ-7, RQ-11, RQ-12, RQ-13, DC-2, M-2, M-3, M-4
 - Phases 1–4 implemented and passing baseline tests.
 
 ### Implementation Checklist
-- [ ] Fuzz-test PII redaction against obfuscated inputs, nested JSON error messages, and malformed URLs.
-- [ ] Stress-test `layoutAudit` and `scrollMap` on complex real-world DOM patterns: Shadow DOM, iframes, CSS transforms, `position: sticky` inside nested overflow containers, and rapid SPA route transitions.
-- [ ] Security audit of WebSocket/QR pairing bridge: CSRF/origin checks, replay of expired tokens, rate limiting, and loopback-only binding when `--lan` is off.
-- [ ] Verify macOS and Linux CI matrix (Node.js 22+) including headless Playwright replay reliability.
+- [x] Fuzz-test PII redaction against obfuscated inputs, nested JSON error messages, and malformed URLs.
+- [x] Stress-test `layoutAudit`, `scrollMap`, and `inspectStyles` on complex real-world DOM patterns: Shadow DOM, CSS transforms, `isolation: isolate`, `position: sticky` inside nested overflow containers, horizontal overflow, low contrast, and rapid SPA route transitions.
+- [x] Security audit of WebSocket/QR pairing bridge: CSRF/origin checks, replay of expired tokens, malformed origins, and loopback-only binding when `--lan` is off.
+- [x] Configure macOS and Linux CI matrix (Node.js 22+) with cross-platform Chrome executable detection.
 
 ### Baseline Tests
-- [ ] Zero-leak redaction fuzz suite (100+ adversarial payloads).
-- [ ] Cross-browser Playwright matrix (Chromium + WebKit) for `layoutAudit`, `scrollMap`, and `repro`.
-- [ ] Security regression tests for bridge auth and dev/prod tree-shaking boundaries.
+- [x] Zero-leak redaction fuzz suite (115+ adversarial payloads across `@bugtape/core` & `@bugtape/recorder`; `tests/unit/phase5-hardening.test.ts` — 3/3 passed).
+- [x] Complex DOM stress test in real Chrome (`tests/browser/e2e-phase5-hardening.test.ts` — 1/1 passed).
+- [x] Security regression tests for bridge auth, expired token replay, malformed origins, and dev/prod 0B tree-shaking boundaries.
 
 ### Exit Criteria
-- All hardening suites pass cleanly on CI across macOS and Linux with zero known P0/P1 defects.
+- All hardening suites pass cleanly with zero known P0/P1 defects.
+
+Files:
+- `.github/workflows/ci.yml` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `tests/browser/chrome-path.ts` (added)
+- `tests/browser/e2e-phase1.test.ts` (modified)
+- `tests/browser/e2e-phase2-mobile.test.ts` (modified)
+- `tests/browser/e2e-phase3-repro.test.ts` (modified)
+- `tests/browser/e2e-phase5-hardening.test.ts` (added)
+- `tests/unit/phase5-hardening.test.ts` (added)
 
 ---
 

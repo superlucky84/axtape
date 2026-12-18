@@ -6,6 +6,7 @@ import { chromium, type Browser } from 'playwright-core';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
 import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+import { resolveChromeExecutable } from './chrome-path.js';
 import type { BugTapeV1, LayoutAuditResult, SessionInfo } from '../../packages/core/dist/index.js';
 
 const MOBILE_HTML = `<!doctype html>
@@ -60,7 +61,7 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
     mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
-      executablePath: '/usr/bin/google-chrome',
+      executablePath: resolveChromeExecutable(),
       headless: true,
       args: ['--no-sandbox', '--disable-gpu'],
     });
