@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { redactPii, redactProdUrl } from '../../packages/recorder/dist/index.js';
-import { generatePlaywrightTest } from '../../packages/repro/dist/index.js';
-import type { BugTapeV1 } from '../../packages/core/dist/index.js';
+import { redactPii, redactProdUrl } from '../../dist/recorder/index.js';
+import { generatePlaywrightTest } from '../../dist/repro/index.js';
+import type { AxTapeV1 } from '../../dist/core/index.js';
 
-describe('Phase 3: @bugtape/recorder size gate, write-only boundary, and PII redaction', () => {
+describe('Phase 3: axtape/recorder size gate, write-only boundary, and PII redaction', () => {
   it('stays <= 2.5 KB Brotli and contains zero WebSocket/eval/innerHTML/remote-control symbols', () => {
-    const minPath = path.resolve(process.cwd(), 'packages/recorder/dist/recorder.min.js');
+    const minPath = path.resolve(process.cwd(), 'dist/recorder/recorder.min.js');
     const code = readFileSync(minPath, 'utf8');
     const brotli = brotliCompressSync(Buffer.from(code, 'utf8'), {
       params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
@@ -19,7 +19,7 @@ describe('Phase 3: @bugtape/recorder size gate, write-only boundary, and PII red
     expect(code).not.toContain('innerHTML');
     expect(code).not.toContain('eval(');
     expect(code).not.toContain('new Function');
-    expect(code).not.toContain('bugtape-pill');
+    expect(code).not.toContain('axtape-pill');
   });
 
   it('redacts emails, JWTs, Bearer tokens, card numbers, phone numbers, and query values', () => {
@@ -32,9 +32,9 @@ describe('Phase 3: @bugtape/recorder size gate, write-only boundary, and PII red
     );
   });
 
-  it('generates clean standalone Playwright regression spec with zero bugtape imports', () => {
-    const sampleTape: BugTapeV1 = {
-      schema: 'bugtape@1',
+  it('generates clean standalone Playwright regression spec with zero axtape imports', () => {
+    const sampleTape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_sample_1',
       createdAt: '2026-12-18T00:00:00.000Z',
       source: 'prod-recorder',
@@ -75,6 +75,6 @@ describe('Phase 3: @bugtape/recorder size gate, write-only boundary, and PII red
     expect(spec).toContain('width: 390, height: 844');
     expect(spec).toContain("#pay-btn");
     expect(spec).toContain('click({ trial: true })');
-    expect(spec).not.toContain('@bugtape/');
+    expect(spec).not.toContain('@axtape/');
   });
 });

@@ -4,21 +4,21 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
-import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+import { axtapeVitePlugin } from '../../dist/vite/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 import type {
   InspectStylesResult,
   LayoutAuditResult,
   ScrollMapResult,
   SessionInfo,
-} from '../../packages/core/dist/index.js';
+} from '../../dist/core/index.js';
 
 const STRESS_HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>bugtape Phase 5 Hardening Stress</title>
+    <title>axtape Phase 5 Hardening Stress</title>
     <style>
       body { margin: 0; font-family: sans-serif; }
       #wide-banner { width: 520px; height: 24px; background: #fee2e2; }
@@ -79,23 +79,23 @@ describe('Phase 5 Hardening E2E: complex DOM (Shadow DOM, nested sticky, transfo
   let viteServer: ViteDevServer;
   let browser: Browser;
   let baseUrl: string;
-  let mcp: BugtapeMcpHandler;
+  let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase5-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase5-'));
     await writeFile(path.join(tmpDir, 'index.html'), STRESS_HTML, 'utf8');
 
     viteServer = await createViteServer({
       root: tmpDir,
       logLevel: 'silent',
       server: { host: '127.0.0.1', port: 0 },
-      plugins: [bugtapeVitePlugin()],
+      plugins: [axtapeVitePlugin()],
     });
     await viteServer.listen();
     const addr = viteServer.httpServer?.address();
     if (!addr || typeof addr === 'string') throw new Error('Failed to bind port');
     baseUrl = `http://127.0.0.1:${addr.port}`;
-    mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
+    mcp = new AxtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
@@ -117,7 +117,7 @@ describe('Phase 5 Hardening E2E: complex DOM (Shadow DOM, nested sticky, transfo
 
     let sessionId = '';
     for (let i = 0; i < 30; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       if (!res.isError) {
         const list = (res.payload as { sessions: SessionInfo[] }).sessions;
         if (list.length > 0 && list[0]!.viewport.width === 390) {
@@ -136,18 +136,18 @@ describe('Phase 5 Hardening E2E: complex DOM (Shadow DOM, nested sticky, transfo
       history.pushState({}, '', '/checkout');
     });
 
-    const audit = (await mcp.callTool('bugtape_layout_audit', { sessionId })).payload as LayoutAuditResult;
+    const audit = (await mcp.callTool('axtape_layout_audit', { sessionId })).payload as LayoutAuditResult;
     expect(audit.horizontalOverflowPx).toBeGreaterThan(100);
     expect(audit.anomalies.some(a => a.code === 'HORIZONTAL_OVERFLOW')).toBe(true);
 
-    const sMap = (await mcp.callTool('bugtape_scroll_map', { sessionId })).payload as ScrollMapResult;
+    const sMap = (await mcp.callTool('axtape_scroll_map', { sessionId })).payload as ScrollMapResult;
     expect(sMap.containers.some(c => c.target.selector === '#outer-scroll')).toBe(true);
     expect(
       sMap.stickyOverlays.some(o => o.target.selector === '#inner-sticky' && o.position === 'sticky'),
     ).toBe(true);
 
     const styles = (
-      await mcp.callTool('bugtape_inspect_styles', { sessionId, selector: '#target-card' })
+      await mcp.callTool('axtape_inspect_styles', { sessionId, selector: '#target-card' })
     ).payload as InspectStylesResult;
     const iso = styles.stackingContexts.find(s => s.selector === '#iso-wrapper');
     expect(iso).toBeDefined();

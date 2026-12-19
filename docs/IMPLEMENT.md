@@ -1,4 +1,4 @@
-# Implementation Plan — bugtape
+# Implementation Plan — axtape
 
 > Status: **Phases 1–7 done** — all consolidated review findings remediated; ready for physical iOS `M-2` check & public launch prep.
 
@@ -14,14 +14,14 @@ Refs: RQ-1, RQ-2, RQ-3, RQ-4, RQ-11, RQ-12, RQ-13, DC-1, DC-3, DC-5, M-1
 
 ### Implementation Checklist
 - [x] Initialize TypeScript monorepo workspace with strict `tsc`, Vitest, and Playwright test harness.
-- [x] Implement `bugtape@1` schema types, selector generator (`data-testid` > `#id` > `aria-label` > concise CSS), and bounded ring buffer.
+- [x] Implement `axtape@1` schema types, selector generator (`data-testid` > `#id` > `aria-label` > concise CSS), and bounded ring buffer.
 - [x] Implement universal browser semantic probes: `layoutAudit()`, `scrollMap()`, `inspectStyles()`, `actAndTrace()`, and passive `Live Observer` event capture.
-- [x] Build dev-only Shadow DOM `<bugtape-pill>` overlay with anomaly count and **"Send to Agent"** trigger.
-- [x] Build local WebSocket bridge (`127.0.0.1` default) and `bugtape mcp` (`stdio`) exposing `bugtape_list_sessions`, `bugtape_get_latest_tape`, `bugtape_layout_audit`, `bugtape_scroll_map`, `bugtape_inspect_styles`, `bugtape_act_and_trace`, and `bugtape_save_tape`.
-- [x] Implement `@bugtape/vite` plugin injecting the dev-only runtime (verified 0B in `vite build`).
+- [x] Build dev-only Shadow DOM `<axtape-pill>` overlay with anomaly count and **"Send to Agent"** trigger.
+- [x] Build local WebSocket bridge (`127.0.0.1` default) and `axtape mcp` (`stdio`) exposing `axtape_list_sessions`, `axtape_get_latest_tape`, `axtape_layout_audit`, `axtape_scroll_map`, `axtape_inspect_styles`, `axtape_act_and_trace`, and `axtape_save_tape`.
+- [x] Implement `axtape/vite` plugin injecting the dev-only runtime (verified 0B in `vite build`).
 
 ### Baseline Tests
-- [x] Unit tests for `bugtape@1` ring-buffer bounds, selector stability, CSS X-ray (`inspectStyles`) helpers, and structured MCP error payloads (`tests/unit/core-and-mcp.test.ts` — 8/8 passed).
+- [x] Unit tests for `axtape@1` ring-buffer bounds, selector stability, CSS X-ray (`inspectStyles`) helpers, and structured MCP error payloads (`tests/unit/core-and-mcp.test.ts` — 8/8 passed).
 - [x] Browser tests (Playwright + headless Chrome) verifying `layoutAudit`, `scrollMap`, `inspectStyles`, and `actAndTrace` catch sticky occlusion, stacking-context traps, overflow clipping, and `DEAD_CLICK` in a real Vite web app (`tests/browser/e2e-phase1.test.ts` — 2/2 passed).
 - [x] Production build check confirming 0B of dev runtime is emitted into `dist/`.
 
@@ -86,7 +86,7 @@ Refs: RQ-3, RQ-5, RQ-12, DC-4, M-2
 - [x] Mobile viewport Playwright tests simulating `visualViewport` shrink and confirming `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` emission (`tests/browser/e2e-phase2-mobile.test.ts` — 1/1 passed).
 
 ### Exit Criteria
-- Scanning the QR code from a real iOS browser/WebView streams live viewport and tap-occlusion telemetry to `bugtape mcp` without USB cables.
+- Scanning the QR code from a real iOS browser/WebView streams live viewport and tap-occlusion telemetry to `axtape mcp` without USB cables.
 
 Files:
 - `docs/IMPLEMENT.md` (modified)
@@ -107,21 +107,21 @@ Files:
 Refs: RQ-6, RQ-7, RQ-8, RQ-11, DC-2, M-3, M-4
 
 ### Entry Criteria
-- Phase 1 `bugtape@1` schema stabilized.
+- Phase 1 `axtape@1` schema stabilized.
 
 ### Implementation Checklist
-- [x] Implement `@bugtape/recorder`: zero-dependency, write-only production ring buffer with automatic PII redaction (input values, auth/cookie headers, query params, email/card/JWT patterns).
+- [x] Implement `axtape/recorder`: zero-dependency, write-only production ring buffer with automatic PII redaction (input values, auth/cookie headers, query params, email/card/JWT patterns).
 - [x] Add automated Brotli size check enforcing `<= 2.5 KB` (measured: **2,296 B Brotli**).
-- [x] Implement `bugtape repro <tape.json>`: Playwright replay runner reproducing recorded viewport, navigation, interactions, optional `--screenshot <path>` pixel capture, and comparing recorded vs. current anomalies (`REPRODUCED` / `FIXED` / `DIVERGED`).
+- [x] Implement `axtape repro <tape.json>`: Playwright replay runner reproducing recorded viewport, navigation, interactions, optional `--screenshot <path>` pixel capture, and comparing recorded vs. current anomalies (`REPRODUCED` / `FIXED` / `DIVERGED`).
 - [x] Implement `--export-test <path>` generating clean, dependency-free Playwright `.spec.ts` regression tests.
 
 ### Baseline Tests
 - [x] Redaction test suite covering sensitive inputs, headers, tokens, emails, and credit-card-like numbers across all event kinds (`tests/unit/phase3-recorder.test.ts` — 3/3 passed).
-- [x] Bundle size CI gate verifying `@bugtape/recorder` <= 2.5 KB Brotli (2,296 B) and strictly zero WebSocket/eval/remote-control symbols.
+- [x] Bundle size CI gate verifying `axtape/recorder` <= 2.5 KB Brotli (2,296 B) and strictly zero WebSocket/eval/remote-control symbols.
 - [x] Replay tests verifying a recorded bug tape reports `REPRODUCED` before fix (with PNG screenshot), `FIXED` after fix, and emits a passing standalone Playwright spec (`tests/browser/e2e-phase3-repro.test.ts` — 1/1 passed).
 
 ### Exit Criteria
-- A production tape captured in a browser can be replayed locally via `npx bugtape repro tape.json` and exported into a passing Playwright regression test.
+- A production tape captured in a browser can be replayed locally via `npx axtape repro tape.json` and exported into a passing Playwright regression test.
 
 Files:
 - `docs/IMPLEMENT.md` (modified)
@@ -143,19 +143,19 @@ Files:
 Refs: RQ-9, DC-1, M-6
 
 ### Entry Criteria
-- Phase 1 and Phase 3 complete with stable `BugTapeAdapter` contract.
+- Phase 1 and Phase 3 complete with stable `AxTapeAdapter` contract.
 
 ### Implementation Checklist
-- [x] Finalize public `BugTapeAdapter` interface (`waitForStable`, `captureTurnTrace`) and `registerAdapter()` in core with zero overhead when unused.
-- [x] Implement `@bugtape/adapter-lithent` integrating `nextTick()` / `lithent-concurrent` idle signals and causal `renew()` traces.
-- [x] Implement `@bugtape/adapter-state-ref` integrating path-level write journals and `createDraft` field-diff snapshots.
+- [x] Finalize public `AxTapeAdapter` interface (`waitForStable`, `captureTurnTrace`) and `registerAdapter()` in core with zero overhead when unused.
+- [x] Implement `axtape/adapter-lithent` integrating `nextTick()` / `lithent-concurrent` idle signals and causal `renew()` traces.
+- [x] Implement `axtape/adapter-state-ref` integrating path-level write journals and `createDraft` field-diff snapshots.
 
 ### Baseline Tests
-- [x] Adapter contract compliance tests for both `@bugtape/adapter-lithent` and `@bugtape/adapter-state-ref` (`tests/unit/phase4-adapters.test.ts` — 4/4 passed).
+- [x] Adapter contract compliance tests for both `axtape/adapter-lithent` and `axtape/adapter-state-ref` (`tests/unit/phase4-adapters.test.ts` — 4/4 passed).
 - [x] Verify universal core bundle size and behavior remain unchanged when adapters are not installed.
 
 ### Exit Criteria
-- Both adapters attach seamlessly to the same `bugtape@1` tape and MCP tools without altering universal core behavior.
+- Both adapters attach seamlessly to the same `axtape@1` tape and MCP tools without altering universal core behavior.
 
 Files:
 - `docs/IMPLEMENT.md` (modified)
@@ -186,7 +186,7 @@ Refs: RQ-3, RQ-6, RQ-7, RQ-11, RQ-12, RQ-13, DC-2, M-2, M-3, M-4
 - [x] Configure macOS and Linux CI matrix (Node.js 22+) with cross-platform Chrome executable detection.
 
 ### Baseline Tests
-- [x] Zero-leak redaction fuzz suite (115+ adversarial payloads across `@bugtape/core` & `@bugtape/recorder`; `tests/unit/phase5-hardening.test.ts` — 3/3 passed).
+- [x] Zero-leak redaction fuzz suite (115+ adversarial payloads across `axtape` & `axtape/recorder`; `tests/unit/phase5-hardening.test.ts` — 3/3 passed).
 - [x] Complex DOM stress test in real Chrome (`tests/browser/e2e-phase5-hardening.test.ts` — 1/1 passed).
 - [x] Security regression tests for bridge auth, expired token replay, malformed origins, and dev/prod 0B tree-shaking boundaries.
 
@@ -214,7 +214,7 @@ Refs: RQ-1, RQ-2, RQ-4, RQ-5, RQ-8, RQ-10, DC-1, M-1, M-2, M-4, M-5
 
 ### Implementation Checklist
 - [x] Build flagship `examples/react-checkout-demo` (React 19 + Vite) containing realistic mobile sticky occlusion, CSS transform/overflow clipping, and dead-click bugs plus `?mode=fixed`.
-- [x] Run end-to-end integration tests exercising the full loop: Live Observer → MCP (`layoutAudit`, `inspectStyles`, `actAndTrace`, `get_latest_tape`, `save_tape`) → `bugtape repro` (`REPRODUCED` + PNG screenshot → `FIXED` + exported Playwright `.spec.ts`).
+- [x] Run end-to-end integration tests exercising the full loop: Live Observer → MCP (`layoutAudit`, `inspectStyles`, `actAndTrace`, `get_latest_tape`, `save_tape`) → `axtape repro` (`REPRODUCED` + PNG screenshot → `FIXED` + exported Playwright `.spec.ts`).
 - [x] Record reproducible token-efficiency benchmark on the React 19 demo (`rawDOM=1,389 tok` vs `layoutAudit=209 tok`, `fullTape=308 tok`) in `README.md`.
 - [x] Polish English `README.md` with Quick Start, MCP configuration, verified metrics, and workspace package map (manual physical iOS device check `M-2` ready for pre-public release).
 
@@ -248,16 +248,16 @@ Refs: RQ-3, RQ-5, RQ-6, RQ-8, RQ-10, RQ-12, DC-3, DC-4, M-1, M-2, M-4
 
 ### Implementation Checklist
 - [x] **Critical #1 (`saveTape` path containment):** Enforce `options.dir` containment within `tapesDir`, reject `..`/separators in filenames, and cap `readJsonBody` at `maxBodyBytes` (1 MiB).
-- [x] **Critical #2 (QR token security & reconnect backoff):** Move `?__bugtape_token` into `sessionStorage`, scrub immediately from URL via `history.replaceState`, and add bounded exponential backoff on initial `401`/`403` failures.
+- [x] **Critical #2 (QR token security & reconnect backoff):** Move `?__axtape_token` into `sessionStorage`, scrub immediately from URL via `history.replaceState`, and add bounded exponential backoff on initial `401`/`403` failures.
 - [x] **Critical #3 (`replayTape` false-negative `FIXED` fix):** Replay `nav`/`viewport`, verify `CLIPPED_INTERACTIVE` and `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` in `finalCheck`, return `DIVERGED` if only unverifiable codes exist, and use monotonic `target_${stepIdx}` identifiers in `generatePlaywrightTest`.
 - [x] **Critical #4 (`actAndTrace` global race fix):** Replace per-call `win.fetch`/`console.error` monkey-patching with a reference-counted `WeakMap` tap.
-- [x] **Warnings & Suggestions:** Auto-set `server.host = true` in `@bugtape/vite` when `remote: true`, reject pending RPCs & clear stale `lastPushedTape` immediately on WS close with `sessionId` ownership check, escape React 19 `:r0:` IDs & guard URL parsing in `@bugtape/recorder` (`2,356 B` Brotli), distinguish scrollable containers from hard clipping in `layoutAudit`, compute Porter-Duff alpha-composited WCAG contrast ratios, serialize MCP `stdio` queue & guard non-JSON bridge responses, deduplicate `exportTape` anomalies, add optional note input on `<bugtape-pill>`, and ship unified `packages/cli` (`bugtape mcp` / `bugtape repro`).
-- [x] **Doc Sync:** Clarify `v0.1` React 19 + Vite showcase vs. `v0.2` Next.js example in `docs/REQUIREMENTS.md` (`RQ-10`) and document unified `bugtape` CLI in `README.md` (WebKit CI matrix deferred to `v0.2`).
+- [x] **Warnings & Suggestions:** Auto-set `server.host = true` in `axtape/vite` when `remote: true`, reject pending RPCs & clear stale `lastPushedTape` immediately on WS close with `sessionId` ownership check, escape React 19 `:r0:` IDs & guard URL parsing in `axtape/recorder` (`2,356 B` Brotli), distinguish scrollable containers from hard clipping in `layoutAudit`, compute Porter-Duff alpha-composited WCAG contrast ratios, serialize MCP `stdio` queue & guard non-JSON bridge responses, deduplicate `exportTape` anomalies, add optional note input on `<axtape-pill>`, and ship unified `packages/cli` (`axtape mcp` / `axtape repro`).
+- [x] **Doc Sync:** Clarify `v0.1` React 19 + Vite showcase vs. `v0.2` Next.js example in `docs/REQUIREMENTS.md` (`RQ-10`) and document unified `axtape` CLI in `README.md` (WebKit CI matrix deferred to `v0.2`).
 
 ### Baseline Tests
 - [x] Unit & security regression suite (`tests/unit/phase7-review-remediation.test.ts` — 6/6 passed; total unit tests: **27/27 passed**).
 - [x] Real Chrome E2E remediation suite (`tests/browser/e2e-phase7-remediation.test.ts` — 2/2 passed; total Chrome E2E tests: **8/8 passed**).
-- [x] Production `@bugtape/recorder` Brotli size gate passing at **2,356 B** (`<= 2.5 KB`).
+- [x] Production `axtape/recorder` Brotli size gate passing at **2,356 B** (`<= 2.5 KB`).
 
 ### Exit Criteria
 - All 4 Critical and 8 Warning findings from the consolidated review are remediated with regression tests passing across all 10 workspace packages.
@@ -289,7 +289,7 @@ Files:
 
 ## Current Handoff
 
-- **Completed**: Phases 1–7 complete — all 4 Critical and 8 Warning review findings remediated, unified `bugtape` CLI added, 10/10 workspace packages building & typechecking cleanly, **27/27 unit tests + 8/8 real Chrome E2E tests passing**, `@bugtape/recorder` at **2,356 B Brotli**.
+- **Completed**: Phases 1–7 complete — all 4 Critical and 8 Warning review findings remediated, unified `axtape` CLI added, 10/10 workspace packages building & typechecking cleanly, **27/27 unit tests + 8/8 real Chrome E2E tests passing**, `axtape/recorder` at **2,356 B Brotli**.
 - **Next step**: Physical iPhone Safari / In-App WebView QR verification (`M-2` in `docs/MANUAL_TEST_CHECKLIST.md`), final pre-release check, and optional npm publish + public repository launch (`v0.2` backlog: Next.js App Router example & WebKit CI matrix).
 - **Blockers**: None.
 - **Latest commit**: Phase 7 review remediation commit on `main` (see `git log -1`).

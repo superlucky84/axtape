@@ -4,14 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { computeContrastRatio, type BugTapeV1 } from '../../packages/core/dist/index.js';
-import { BugtapeBridge } from '../../packages/bridge/dist/index.js';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
-import { generatePlaywrightTest } from '../../packages/repro/dist/index.js';
-import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
+import { computeContrastRatio, type AxTapeV1 } from '../../dist/core/index.js';
+import { AxtapeBridge } from '../../dist/bridge/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
+import { generatePlaywrightTest } from '../../dist/repro/index.js';
+import { axtapeVitePlugin } from '../../dist/vite/index.js';
 
 describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
-  let bridge: BugtapeBridge | null = null;
+  let bridge: AxtapeBridge | null = null;
   let dummyServer: http.Server | null = null;
   let tmpDir: string | null = null;
 
@@ -29,15 +29,15 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
   });
 
   it('rejects path traversal in saveTape() and enforces maxBodyBytes', async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-sec-'));
-    bridge = new BugtapeBridge({ tapesDir: tmpDir, maxBodyBytes: 128 });
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-sec-'));
+    bridge = new AxtapeBridge({ tapesDir: tmpDir, maxBodyBytes: 128 });
     const { port, baseUrl } = await bridge.listen(0, '127.0.0.1');
 
     // Connect a dummy session and push a tape
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/__bugtape/ws`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/__axtape/ws`);
     await new Promise<void>(resolve => ws.once('open', () => resolve()));
-    const sampleTape: BugTapeV1 = {
-      schema: 'bugtape@1',
+    const sampleTape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_sec_1',
       createdAt: new Date().toISOString(),
       source: 'dev-live',
@@ -65,7 +65,7 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
     expect(ok.filePath).toBe(path.join(tmpDir, 'sub', 'ok.json'));
 
     // Oversized HTTP JSON body -> rejected (400 INVALID_INPUT)
-    const bigRes = await fetch(`${baseUrl}/__bugtape/rpc`, {
+    const bigRes = await fetch(`${baseUrl}/__axtape/rpc`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ method: 'x', padding: 'a'.repeat(500) }),
@@ -76,14 +76,14 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
   });
 
   it('immediately rejects pending RPCs and clears stale lastPushedTape when a WS session disconnects', async () => {
-    bridge = new BugtapeBridge({ rpcTimeoutMs: 5000 });
+    bridge = new AxtapeBridge({ rpcTimeoutMs: 5000 });
     const { port } = await bridge.listen(0, '127.0.0.1');
 
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/__bugtape/ws`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/__axtape/ws`);
     await new Promise<void>(resolve => ws.once('open', () => resolve()));
 
-    const sampleTape: BugTapeV1 = {
-      schema: 'bugtape@1',
+    const sampleTape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_stale',
       createdAt: new Date().toISOString(),
       source: 'dev-live',
@@ -118,8 +118,8 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
   });
 
   it('generates unique variable identifiers in Playwright spec even when clicks share identical timestamps', () => {
-    const tape: BugTapeV1 = {
-      schema: 'bugtape@1',
+    const tape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_dup_t',
       createdAt: '2026-12-18T00:00:00.000Z',
       source: 'dev-live',
@@ -135,7 +135,7 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
     expect(spec).toContain('const target_1 =');
   });
 
-  it('handles non-JSON HTML 404 responses gracefully in BugtapeMcpHandler', async () => {
+  it('handles non-JSON HTML 404 responses gracefully in AxtapeMcpHandler', async () => {
     dummyServer = http.createServer((_req, res) => {
       res.statusCode = 404;
       res.setHeader('Content-Type', 'text/html');
@@ -144,19 +144,19 @@ describe('Phase 7 Review Remediation: Unit & Security Regressions', () => {
     await new Promise<void>(resolve => dummyServer!.listen(0, '127.0.0.1', () => resolve()));
     const addr = dummyServer.address() as { port: number };
 
-    const mcp = new BugtapeMcpHandler({ bridgeUrl: `http://127.0.0.1:${addr.port}` });
-    const res = await mcp.callTool('bugtape_list_sessions');
+    const mcp = new AxtapeMcpHandler({ bridgeUrl: `http://127.0.0.1:${addr.port}` });
+    const res = await mcp.callTool('axtape_list_sessions');
     expect(res.isError).toBe(true);
     expect((res.payload as { error: { code: string } }).error.code).toBe('BRIDGE_UNREACHABLE');
   });
 
-  it('auto-sets server.host = true in @bugtape/vite when remote: true and host is unset', () => {
-    const plugin = bugtapeVitePlugin({ remote: true });
+  it('auto-sets server.host = true in axtape/vite when remote: true and host is unset', () => {
+    const plugin = axtapeVitePlugin({ remote: true });
     const configHook = plugin.config as (c: { server?: { host?: unknown } }) => { server?: { host?: unknown } } | undefined;
     expect(configHook({})).toEqual({ server: { host: true } });
     expect(configHook({ server: { host: '127.0.0.1' } })).toBeUndefined();
 
-    const localPlugin = bugtapeVitePlugin({ remote: false });
+    const localPlugin = axtapeVitePlugin({ remote: false });
     const localHook = localPlugin.config as (c: Record<string, unknown>) => unknown;
     expect(localHook({})).toBeUndefined();
   });

@@ -4,15 +4,15 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
-import { replayTape } from '../../packages/repro/dist/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
+import { replayTape } from '../../dist/repro/index.js';
 import type {
   ActAndTraceResult,
-  BugTapeV1,
+  AxTapeV1,
   InspectStylesResult,
   LayoutAuditResult,
   SessionInfo,
-} from '../../packages/core/dist/index.js';
+} from '../../dist/core/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 
 describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-efficiency proof', () => {
@@ -20,10 +20,10 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
   let viteServer: ViteDevServer;
   let browser: Browser;
   let baseUrl: string;
-  let mcp: BugtapeMcpHandler;
+  let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase6-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase6-'));
     const demoRoot = path.resolve(process.cwd(), 'examples/react-checkout-demo');
 
     viteServer = await createViteServer({
@@ -36,7 +36,7 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     const addr = viteServer.httpServer?.address();
     if (!addr || typeof addr === 'string') throw new Error('Failed to bind React demo Vite port');
     baseUrl = `http://127.0.0.1:${addr.port}`;
-    mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
+    mcp = new AxtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
@@ -56,11 +56,11 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     const page = await context.newPage();
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
 
-    // Wait for React render + bugtape WS session
+    // Wait for React render + axtape WS session
     await page.waitForSelector('[data-testid="checkout-submit"]');
     let sessionId = '';
     for (let i = 0; i < 40; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       if (!res.isError) {
         const list = (res.payload as { sessions: SessionInfo[] }).sessions;
         if (list.length > 0 && list[0]!.viewport.width === 390) {
@@ -73,7 +73,7 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     expect(sessionId).toBeTruthy();
 
     // Bug 1 + Bug 2 detected in 1 layoutAudit call
-    const audit = (await mcp.callTool('bugtape_layout_audit', { sessionId })).payload as LayoutAuditResult;
+    const audit = (await mcp.callTool('axtape_layout_audit', { sessionId })).payload as LayoutAuditResult;
     expect(
       audit.anomalies.some(
         a =>
@@ -90,7 +90,7 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
 
     // CSS X-ray pinpoints #coupon-card transform + overflow:hidden clipping
     const styles = (
-      await mcp.callTool('bugtape_inspect_styles', {
+      await mcp.callTool('axtape_inspect_styles', {
         sessionId,
         selector: '[data-testid="apply-discount"]',
       })
@@ -102,7 +102,7 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
 
     // Bug 3: Express Pay dead click
     const dead = (
-      await mcp.callTool('bugtape_act_and_trace', {
+      await mcp.callTool('axtape_act_and_trace', {
         sessionId,
         action: 'click',
         selector: '#express-pay',
@@ -110,12 +110,12 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     ).payload as ActAndTraceResult;
     expect(dead.deadClick).toBe(true);
 
-    // Human clicks "Send to Agent" inside <bugtape-pill>
-    await page.locator('bugtape-pill >> #send').click();
+    // Human clicks "Send to Agent" inside <axtape-pill>
+    await page.locator('axtape-pill >> #send').click();
     await new Promise(r => setTimeout(r, 150));
 
-    const tape = (await mcp.callTool('bugtape_get_latest_tape', { sessionId })).payload as BugTapeV1;
-    expect(tape.schema).toBe('bugtape@1');
+    const tape = (await mcp.callTool('axtape_get_latest_tape', { sessionId })).payload as AxTapeV1;
+    expect(tape.schema).toBe('axtape@1');
 
     // Token efficiency comparison vs raw HTML + inline styles dump
     const rawHtmlLen = await page.evaluate(() => document.documentElement.outerHTML.length);
@@ -125,22 +125,22 @@ describe('Phase 6 E2E: Flagship React 19 Checkout Demo — full loop + token-eff
     const estTapeTokens = Math.ceil(tapeJsonLen / 4);
     const estRawDomTokens = Math.ceil(rawHtmlLen / 4);
     console.log(
-      `[bugtape benchmark] rawDOM=${estRawDomTokens} tok | layoutAudit=${estAuditTokens} tok | fullTape=${estTapeTokens} tok`,
+      `[axtape benchmark] rawDOM=${estRawDomTokens} tok | layoutAudit=${estAuditTokens} tok | fullTape=${estTapeTokens} tok`,
     );
     expect(estAuditTokens).toBeLessThan(600);
     expect(estTapeTokens).toBeLessThan(900);
 
-    // Verify path traversal outside .bugtape/tapes is rejected
-    const escapeAttempt = await mcp.callTool('bugtape_save_tape', {
+    // Verify path traversal outside .axtape/tapes is rejected
+    const escapeAttempt = await mcp.callTool('axtape_save_tape', {
       sessionId,
       dir: tmpDir,
       filename: 'escape.json',
     });
     expect(escapeAttempt.isError).toBe(true);
 
-    // Persist tape via MCP inside default .bugtape/tapes -> replay against buggy vs fixed React demo
+    // Persist tape via MCP inside default .axtape/tapes -> replay against buggy vs fixed React demo
     const saved = (
-      await mcp.callTool('bugtape_save_tape', {
+      await mcp.callTool('axtape_save_tape', {
         sessionId,
         filename: 'react-checkout-e2e.json',
       })

@@ -5,10 +5,10 @@ import {
   parseUserAgentFamily,
   redactSensitiveText,
   redactUrl,
-} from '../../packages/core/dist/index.js';
-import { BUGTAPE_MCP_TOOLS, BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+} from '../../dist/core/index.js';
+import { AXTAPE_MCP_TOOLS, AxtapeMcpHandler } from '../../dist/mcp/index.js';
 
-describe('@bugtape/core utilities', () => {
+describe('axtape utilities', () => {
   it('enforces bounded FIFO eviction in RingBuffer', () => {
     const buf = new RingBuffer<number>(3);
     buf.push(1);
@@ -60,36 +60,36 @@ describe('@bugtape/core utilities', () => {
   });
 });
 
-describe('@bugtape/mcp protocol & self-repairable errors', () => {
-  it('exposes all 7 Phase-1 tools including bugtape_inspect_styles', async () => {
-    const handler = new BugtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
+describe('axtape/mcp protocol & self-repairable errors', () => {
+  it('exposes all 7 Phase-1 tools including axtape_inspect_styles', async () => {
+    const handler = new AxtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
     const initResp = await handler.handleJsonRpc({
       jsonrpc: '2.0',
       id: 1,
       method: 'initialize',
     });
-    expect((initResp?.result as { serverInfo: { name: string } }).serverInfo.name).toBe('bugtape-mcp');
+    expect((initResp?.result as { serverInfo: { name: string } }).serverInfo.name).toBe('axtape-mcp');
 
     const listResp = await handler.handleJsonRpc({
       jsonrpc: '2.0',
       id: 2,
       method: 'tools/list',
     });
-    const tools = (listResp?.result as { tools: typeof BUGTAPE_MCP_TOOLS }).tools;
+    const tools = (listResp?.result as { tools: typeof AXTAPE_MCP_TOOLS }).tools;
     expect(tools.map(t => t.name)).toEqual([
-      'bugtape_list_sessions',
-      'bugtape_get_latest_tape',
-      'bugtape_layout_audit',
-      'bugtape_scroll_map',
-      'bugtape_inspect_styles',
-      'bugtape_act_and_trace',
-      'bugtape_save_tape',
+      'axtape_list_sessions',
+      'axtape_get_latest_tape',
+      'axtape_layout_audit',
+      'axtape_scroll_map',
+      'axtape_inspect_styles',
+      'axtape_act_and_trace',
+      'axtape_save_tape',
     ]);
   });
 
-  it('returns structured INVALID_INPUT error when selector is missing on bugtape_inspect_styles', async () => {
-    const handler = new BugtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
-    const res = await handler.callTool('bugtape_inspect_styles', {});
+  it('returns structured INVALID_INPUT error when selector is missing on axtape_inspect_styles', async () => {
+    const handler = new AxtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
+    const res = await handler.callTool('axtape_inspect_styles', {});
     expect(res.isError).toBe(true);
     expect((res.payload as { error: { code: string; suggested_action: string } }).error.code).toBe(
       'INVALID_INPUT',
@@ -100,8 +100,8 @@ describe('@bugtape/mcp protocol & self-repairable errors', () => {
   });
 
   it('returns structured BRIDGE_UNREACHABLE error when dev server is down', async () => {
-    const handler = new BugtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
-    const res = await handler.callTool('bugtape_list_sessions', {});
+    const handler = new AxtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
+    const res = await handler.callTool('axtape_list_sessions', {});
     expect(res.isError).toBe(true);
     expect((res.payload as { error: { code: string } }).error.code).toBe('BRIDGE_UNREACHABLE');
   });

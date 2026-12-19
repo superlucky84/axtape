@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 
 export function resolveChromeExecutable(): string | undefined {
   const candidates = [
-    process.env.BUGTAPE_CHROME_PATH,
+    process.env.AXTAPE_CHROME_PATH,
     '/usr/bin/google-chrome',
     '/usr/bin/chromium',
     '/usr/bin/chromium-browser',

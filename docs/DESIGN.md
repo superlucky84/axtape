@@ -1,8 +1,8 @@
-# Design — bugtape
+# Design — axtape
 
 ## 1. High-Level Architecture
 
-`bugtape` separates **capture**, **dev pair-debugging**, **agent transport (MCP)**, and **deterministic replay** around one versioned wire format (`bugtape@1`).
+`axtape` separates **capture**, **dev pair-debugging**, **agent transport (MCP)**, and **deterministic replay** around one versioned wire format (`axtape@1`).
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
   subgraph Bridge["Local Dev Bridge (Node 22)"]
     WS["Authenticated WebSocket Hub\n(127.0.0.1 / opt-in QR LAN)"]
     STORE["In-Memory Tape & Session Ring"]
-    MCP["bugtape MCP Server (stdio / HTTP)"]
+    MCP["axtape MCP Server (stdio / HTTP)"]
   end
 
   subgraph Agent["Local AI Coding Agent"]
@@ -25,7 +25,7 @@ flowchart LR
   end
 
   subgraph Replay["Local Verification"]
-    REPRO["bugtape repro <tape.json>\n(Playwright runner + test exporter)"]
+    REPRO["axtape repro <tape.json>\n(Playwright runner + test exporter)"]
   end
 
   SEM --> WS
@@ -39,13 +39,13 @@ flowchart LR
 
 ---
 
-## 2. Core Data Contract: `bugtape@1` Flight Tape Schema
+## 2. Core Data Contract: `axtape@1` Flight Tape Schema
 
-All tools (`Live Observer`, `Flight Recorder`, `MCP`, `bugtape repro`) speak a single compact JSON envelope (`bugtape@1`) designed to stay small (~2KB compressed for a typical 30–60s incident window) and directly readable by LLMs without noisy DOM dumps.
+All tools (`Live Observer`, `Flight Recorder`, `MCP`, `axtape repro`) speak a single compact JSON envelope (`axtape@1`) designed to stay small (~2KB compressed for a typical 30–60s incident window) and directly readable by LLMs without noisy DOM dumps.
 
 ```ts
-export interface BugTapeV1 {
-  schema: 'bugtape@1';
+export interface AxTapeV1 {
+  schema: 'axtape@1';
   id: string;
   createdAt: string; // ISO-8601
   source: 'dev-live' | 'dev-remote-qr' | 'prod-recorder';
@@ -62,12 +62,12 @@ export interface BugTapeV1 {
     };
     frameworkHint?: string; // e.g., "react", "nextjs", "vue", "lithent"
   };
-  events: BugTapeEvent[]; // bounded ring buffer (default max 80 events)
+  events: AxTapeEvent[]; // bounded ring buffer (default max 80 events)
   anomalies: LayoutAnomaly[]; // occlusion, overflow, clipped CTA, console/net failures
   adapterTraces?: Record<string, unknown>; // Tier-2 optional enrichment
 }
 
-export type BugTapeEvent =
+export type AxTapeEvent =
   | { t: number; kind: 'nav'; to: string }
   | {
       t: number;
@@ -107,7 +107,7 @@ export interface LayoutAnomaly {
 }
 ```
 
-### Design Invariants for `bugtape@1`
+### Design Invariants for `axtape@1`
 1. **Selector priority**: `data-testid` > `#id` > `aria-label`/role > concise CSS path. Never emit brittle 12-level `:nth-child` chains unless no shorter unique selector exists.
 2. **Hard size budget**: Ring buffer caps events (default 80) and truncates strings (`label <= 40`, `message <= 200`, `stackTop <= 3 frames`) so tapes stay <= 2–4KB gzip/Brotli even on complex SPAs.
 3. **Zero raw PII in prod**: Input values are never recorded in `prod-recorder` (only `length` and `redacted: true`). Query strings strip values (`?token=[REDACTED]`), and email/card/JWT patterns are scrubbed in `message`/`label`.
@@ -140,7 +140,7 @@ Provides targeted CSS root-cause diagnostics (~250–400 tokens) so agents do no
 - **Typography & contrast**: computed `fontSize`, `lineHeight`, `color`, effective `backgroundColor`, and WCAG contrast ratio.
 
 ### 3.5 Human-AI Pair Overlay (Dev-Only)
-A minimal Shadow DOM floating pill (`<bugtape-pill>`, dev-only, 0B in prod) showing:
+A minimal Shadow DOM floating pill (`<axtape-pill>`, dev-only, 0B in prod) showing:
 - Connection indicator (`Connected to local MCP` / `QR Paired`)
 - Anomaly counter badge
 - One-click **"Send to Agent"** button (freezes the current rolling tape, attaches an optional 1-line human note or optional user-supplied screenshot, and pushes it to the MCP bridge as the latest active tape).
@@ -149,24 +149,24 @@ A minimal Shadow DOM floating pill (`<bugtape-pill>`, dev-only, 0B in prod) show
 
 ## 4. Local Bridge, QR Mobile Pairing & MCP Contract
 
-### 4.1 MCP Tool Surface (`bugtape mcp`)
+### 4.1 MCP Tool Surface (`axtape mcp`)
 Designed to be compact, deterministic, and self-repairable:
 
 | MCP Tool | Purpose | Typical Response Budget |
 | --- | --- | --- |
-| `bugtape_list_sessions` | List connected desktop Chrome & QR-paired mobile sessions | ~150 tokens |
-| `bugtape_get_latest_tape` | Fetch the latest human-sent or active `bugtape@1` flight tape (with anomalies summarized first) | ~300–600 tokens |
-| `bugtape_layout_audit` | Run live `layoutAudit()` on a target session | ~200–400 tokens |
-| `bugtape_scroll_map` | Inspect nested scroll containers & sticky overlays on a target session | ~200 tokens |
-| `bugtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
-| `bugtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
-| `bugtape_save_tape` | Persist the active tape to `.bugtape/tapes/<id>.json` for `bugtape repro` | ~100 tokens |
+| `axtape_list_sessions` | List connected desktop Chrome & QR-paired mobile sessions | ~150 tokens |
+| `axtape_get_latest_tape` | Fetch the latest human-sent or active `axtape@1` flight tape (with anomalies summarized first) | ~300–600 tokens |
+| `axtape_layout_audit` | Run live `layoutAudit()` on a target session | ~200–400 tokens |
+| `axtape_scroll_map` | Inspect nested scroll containers & sticky overlays on a target session | ~200 tokens |
+| `axtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
+| `axtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
+| `axtape_save_tape` | Persist the active tape to `.axtape/tapes/<id>.json` for `axtape repro` | ~100 tokens |
 
 All MCP errors return `{ code, message, suggested_action }` (e.g., `NO_CONNECTED_SESSION`, `SESSION_DISCONNECTED`, `TARGET_NOT_FOUND` with top-3 nearest interactive selectors).
 
-### 4.2 Zero-USB Mobile & iOS WebView QR Pairing (`@bugtape/remote`)
-1. Developer runs `bugtape dev --lan` (or enables `remote: true` in `@bugtape/vite`).
-2. CLI prints a terminal QR code encoding `http://<lan-ip>:<port>/?__bugtape_token=<ephemeral-256bit-token>`.
+### 4.2 Zero-USB Mobile & iOS WebView QR Pairing (`@axtape/remote`)
+1. Developer runs `axtape dev --lan` (or enables `remote: true` in `axtape/vite`).
+2. CLI prints a terminal QR code encoding `http://<lan-ip>:<port>/?__axtape_token=<ephemeral-256bit-token>`.
 3. Scanning on iOS Safari or opening inside an In-App WebView opens an authenticated WebSocket to the local bridge using the ephemeral token (15-minute TTL, single-session scope, origin-checked).
 4. Telemetry (`visualViewport`, touch hit-test occlusion, console, network) streams live to the local MCP bridge—no Mac USB cable or Safari Web Inspector required.
 
@@ -174,25 +174,25 @@ All MCP errors return `{ code, message, suggested_action }` (e.g., `NO_CONNECTED
 
 ## 5. Production Flight Recorder & Deterministic Local Replay
 
-### 5.1 `@bugtape/recorder` (Production)
+### 5.1 `axtape/recorder` (Production)
 - Zero dependencies, ES module, tree-shakeable, **<= 2.5 KB Brotli** target.
 - Passive listeners only (`click`/`pointerdown`, `input` metadata, `visualViewport` resize, `popstate`, wrapped `fetch` metadata, `error`/`unhandledrejection`).
-- Exposes `recorder.exportTape(): BugTapeV1` so apps can attach the ~2KB JSON to an error reporter (Sentry attachment, bug-report modal, support ticket) or download locally.
+- Exposes `recorder.exportTape(): AxTapeV1` so apps can attach the ~2KB JSON to an error reporter (Sentry attachment, bug-report modal, support ticket) or download locally.
 - **Strictly write-only**: zero WebSocket connections, zero remote command execution, zero DOM serialization.
 
-### 5.2 `bugtape repro <tape.json>` (Local Verification & Test Export)
-1. Reads a `bugtape@1` JSON file.
+### 5.2 `axtape repro <tape.json>` (Local Verification & Test Export)
+1. Reads a `axtape@1` JSON file.
 2. Launches Playwright with the exact recorded `viewport` / `dpr` (and simulated `visualViewport` height when reproducing mobile keyboard bugs).
 3. Replays navigation and semantic interactions step-by-step, comparing observed anomalies against the recorded tape (`REPRODUCED` vs `FIXED` vs `DIVERGED`).
 4. `--screenshot <path>` captures a real pixel PNG at the anomaly/final step for hybrid visual verification alongside the structured JSON trace.
-5. `--export-test <path>` generates a clean, human-readable `.spec.ts` Playwright regression test with zero runtime dependency on `bugtape`.
+5. `--export-test <path>` generates a clean, human-readable `.spec.ts` Playwright regression test with zero runtime dependency on `axtape`.
 
 ---
 
 ## 6. Tier-2 Deep Adapter Interface
 
 ```ts
-export interface BugTapeAdapter {
+export interface AxTapeAdapter {
   name: string;
   waitForStable?: (timeoutMs?: number) => Promise<{ settled: boolean; reason?: string }>;
   captureTurnTrace?: () => unknown; // e.g., Lithent causal renew() tree or state-ref write journal
@@ -200,30 +200,30 @@ export interface BugTapeAdapter {
 ```
 
 - Universal apps work with zero adapters (settling via rAF + pending fetch + short quiet window).
-- `@bugtape/adapter-lithent` plugs in `nextTick()` / `lithent-concurrent` `whenIdle()` and `@lithent/router` navigation state.
-- `@bugtape/adapter-state-ref` plugs in path-level write journals and `createDraft` diff snapshots.
+- `axtape/adapter-lithent` plugs in `nextTick()` / `lithent-concurrent` `whenIdle()` and `@lithent/router` navigation state.
+- `axtape/adapter-state-ref` plugs in path-level write journals and `createDraft` diff snapshots.
 
 ---
 
 ## 7. Decision Checklist (`DC-*`)
 
 - [x] **DC-1 (Confirmed): Framework-agnostic universal core with optional deep adapters.**
-  - *Decision*: Build `bugtape` as an independent framework-agnostic project (React, Next.js, Vue, Svelte, Vanilla, Lithent), exposing Tier-2 adapter hooks for `lithent` and `state-ref`.
+  - *Decision*: Build `axtape` as an independent framework-agnostic project (React, Next.js, Vue, Svelte, Vanilla, Lithent), exposing Tier-2 adapter hooks for `lithent` and `state-ref`.
   - *Rationale*: Keeps the addressable market universal (Vite playbook) while preserving Lithent/`state-ref` structural advantages as opt-in deep adapters.
   - *Validation*: Phase 1 & Phase 6 React/Next.js showcase tests (`M-1`, `M-5`).
 - [x] **DC-2 (Confirmed): Strict dev vs. prod bundle separation.**
-  - *Decision*: Dev pairing/MCP/overlay ships exclusively in dev builds (0B in prod); production `@bugtape/recorder` is write-only, PII-redacted by default, and capped at <= 2.5 KB Brotli.
+  - *Decision*: Dev pairing/MCP/overlay ships exclusively in dev builds (0B in prod); production `axtape/recorder` is write-only, PII-redacted by default, and capped at <= 2.5 KB Brotli.
   - *Rationale*: Eliminates security and bundle-size objections for production adoption.
   - *Validation*: Phase 3 & Phase 5 bundle size and redaction hardening tests (`M-3`).
-- [x] **DC-3 (Closed): Monorepo workspace with cleanly separated packages.**
-  - *Decision*: Use a pnpm workspace (`packages/core`, `packages/bridge`, `packages/vite`, `packages/mcp`, `packages/recorder`, `packages/repro`) with scoped packages (`@bugtape/*`) plus a thin `bugtape` CLI entry.
-  - *Rationale*: Isolates browser-only production `@bugtape/recorder` (0 deps, <= 2.5 KB Brotli) from Node/Playwright dev tooling (`@bugtape/bridge`, `@bugtape/mcp`, `@bugtape/repro`) while keeping internal development ergonomic.
-  - *Validation*: Phase 1 workspace build, typecheck, and Vite production bundle 0B check (`M-1`).
+- [x] **DC-3 (Confirmed — Updated for Release): Single publishable `axtape` package with subpath exports.**
+  - *Decision*: Rename repository & package from `bugtape` (collides with existing npm `bugtape@0.1.13`) to `axtape`, and publish a single unscoped `axtape` package exposing clean subpaths (`axtape`, `axtape/vite`, `axtape/recorder`, `axtape/mcp`, `axtape/repro`, `axtape/bridge`, `axtape/adapter-lithent`, `axtape/adapter-state-ref`) plus `bin: axtape`, with `vite` and `playwright-core` as optional peer dependencies.
+  - *Rationale*: Eliminates npm org setup friction and multi-package version skew while keeping `axtape/recorder` completely dependency-free and tree-shakeable (<= 2.5 KB Brotli) and avoiding forced Playwright installs.
+  - *Validation*: Build, strict typecheck, 0B Vite production check, `axtape/recorder` Brotli size gate, and `npm pack --dry-run`.
 - [x] **DC-4 (Closed): LAN IP WebSocket + ephemeral token first for QR mobile pairing.**
   - *Decision*: Implement `--lan` local IP WebSocket pairing with ephemeral 256-bit tokens (15-min TTL) in Phase 2; defer optional external tunnel integration (`--tunnel`) to a future opt-in release.
   - *Rationale*: Avoids third-party binary/network coupling in MVP while supporting real iOS Safari and In-App WebViews on the same Wi-Fi immediately.
   - *Validation*: Phase 2 & `M-2` iOS WebView manual verification.
 - [x] **DC-5 (Closed): Local HTTP/WS Bridge Hub + thin `stdio` MCP server.**
-  - *Decision*: Run a local bridge hub on `127.0.0.1` (standalone or mounted inside `@bugtape/vite` dev middleware) and expose `bugtape-mcp` as a thin `stdio` MCP server that talks to the bridge over local HTTP.
+  - *Decision*: Run a local bridge hub on `127.0.0.1` (standalone or mounted inside `axtape/vite` dev middleware) and expose `axtape-mcp` as a thin `stdio` MCP server that talks to the bridge over local HTTP.
   - *Rationale*: Works seamlessly with Claude Code, Codex CLI, and Antigravity without dropping the MCP connection when the Vite dev server restarts.
   - *Validation*: Phase 1 & Phase 6 MCP end-to-end integration tests (`M-1`).

@@ -4,17 +4,17 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
-import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+import { axtapeVitePlugin } from '../../dist/vite/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
-import type { BugTapeV1, LayoutAuditResult, SessionInfo } from '../../packages/core/dist/index.js';
+import type { AxTapeV1, LayoutAuditResult, SessionInfo } from '../../dist/core/index.js';
 
 const MOBILE_HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>bugtape Mobile WebView Fixture</title>
+    <title>axtape Mobile WebView Fixture</title>
     <style>
       body { margin: 0; font-family: sans-serif; height: 900px; }
       .spacer { height: 640px; padding: 16px; }
@@ -35,10 +35,10 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
   let viteServer: ViteDevServer;
   let browser: Browser;
   let baseUrl: string;
-  let mcp: BugtapeMcpHandler;
+  let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase2-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase2-'));
     await writeFile(path.join(tmpDir, 'index.html'), MOBILE_HTML, 'utf8');
 
     viteServer = await createViteServer({
@@ -46,7 +46,7 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
       logLevel: 'silent',
       server: { host: '127.0.0.1', port: 0 },
       plugins: [
-        bugtapeVitePlugin({
+        axtapeVitePlugin({
           remote: true,
           lanHost: '127.0.0.1',
           requireTokenAlways: true,
@@ -58,7 +58,7 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
     const addr = viteServer.httpServer?.address();
     if (!addr || typeof addr === 'string') throw new Error('Failed to bind port');
     baseUrl = `http://127.0.0.1:${addr.port}`;
-    mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
+    mcp = new AxtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
@@ -75,10 +75,10 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
 
   it('connects via QR pairing token and detects FOCUSED_INPUT_HIDDEN_BY_KEYBOARD on visualViewport shrink', async () => {
     // 1. Fetch ephemeral QR pairing URL from local control endpoint
-    const pairingRes = await fetch(`${baseUrl}/__bugtape/pairing`);
+    const pairingRes = await fetch(`${baseUrl}/__axtape/pairing`);
     expect(pairingRes.ok).toBe(true);
     const pairing = (await pairingRes.json()) as { url: string; token: string; qrAscii: string };
-    expect(pairing.url).toContain('__bugtape_token=');
+    expect(pairing.url).toContain('__axtape_token=');
     expect(pairing.qrAscii.length).toBeGreaterThan(40);
 
     // 2. Launch simulated iOS In-App WebView mobile context
@@ -124,7 +124,7 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
     // Wait for QR-paired session to appear in MCP
     let sessions: SessionInfo[] = [];
     for (let i = 0; i < 30; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       if (!res.isError) {
         sessions = (res.payload as { sessions: SessionInfo[] }).sessions;
         if (sessions.length > 0 && sessions[0]!.userAgentFamily.startsWith('iOS WebView')) break;
@@ -145,7 +145,7 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
     });
 
     // 4. layoutAudit via MCP detects FOCUSED_INPUT_HIDDEN_BY_KEYBOARD
-    const auditRes = await mcp.callTool('bugtape_layout_audit', { sessionId });
+    const auditRes = await mcp.callTool('axtape_layout_audit', { sessionId });
     expect(auditRes.isError).toBe(false);
     const audit = auditRes.payload as LayoutAuditResult;
     expect(audit.viewport.keyboardInsetPx).toBe(344);
@@ -155,9 +155,9 @@ describe('Phase 2 E2E: QR token pairing + iOS WebView visualViewport keyboard oc
     expect(kbAnomaly).toBeDefined();
 
     // 5. Live tape also includes viewport event + anomaly with source='dev-remote-qr'
-    const tapeRes = await mcp.callTool('bugtape_get_latest_tape', { sessionId, live: true });
+    const tapeRes = await mcp.callTool('axtape_get_latest_tape', { sessionId, live: true });
     expect(tapeRes.isError).toBe(false);
-    const tape = tapeRes.payload as BugTapeV1;
+    const tape = tapeRes.payload as AxTapeV1;
     expect(tape.source).toBe('dev-remote-qr');
     expect(tape.env.visualViewport?.keyboardInsetPx).toBe(344);
     expect(tape.events.some(e => e.kind === 'viewport' && e.focusedOccluded === true)).toBe(true);

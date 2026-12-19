@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
-  BugtapeBridge,
+  AxtapeBridge,
   PairingTokenManager,
   isAllowedOrigin,
   isLoopbackAddress,
-} from '../../packages/bridge/dist/index.js';
+} from '../../dist/bridge/index.js';
 
 function attemptWs(url: string, headers: Record<string, string> = {}): Promise<{ ok: boolean; statusCode?: number; ws?: WebSocket }> {
   return new Promise(resolve => {
@@ -21,7 +21,7 @@ function attemptWs(url: string, headers: Record<string, string> = {}): Promise<{
 }
 
 describe('Phase 2: PairingTokenManager & Bridge WS auth security', () => {
-  let bridge: BugtapeBridge | null = null;
+  let bridge: AxtapeBridge | null = null;
 
   afterEach(async () => {
     await bridge?.close();
@@ -55,14 +55,14 @@ describe('Phase 2: PairingTokenManager & Bridge WS auth security', () => {
   });
 
   it('rejects missing/expired tokens (401) and untrusted origins (403), and accepts valid QR token', async () => {
-    bridge = new BugtapeBridge({
+    bridge = new AxtapeBridge({
       lan: true,
       lanHost: '127.0.0.1',
       requireTokenAlways: true,
       pairingTtlMs: 60_000,
     });
     const { port } = await bridge.listen(0, '127.0.0.1');
-    const wsBase = `ws://127.0.0.1:${port}/__bugtape/ws`;
+    const wsBase = `ws://127.0.0.1:${port}/__axtape/ws`;
 
     // 1. Missing token -> 401
     const noToken = await attemptWs(wsBase, { Origin: `http://127.0.0.1:${port}` });
@@ -76,7 +76,7 @@ describe('Phase 2: PairingTokenManager & Bridge WS auth security', () => {
 
     // 3. Issue real pairing info + QR ASCII
     const pairing = await bridge.issuePairing({ port });
-    expect(pairing.url).toContain(`__bugtape_token=${pairing.token}`);
+    expect(pairing.url).toContain(`__axtape_token=${pairing.token}`);
     expect(pairing.qrAscii.length).toBeGreaterThan(40);
 
     // 4. Valid token from untrusted origin -> 403

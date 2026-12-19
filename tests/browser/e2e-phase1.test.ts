@@ -4,23 +4,23 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { build as viteBuild, createServer as createViteServer, type ViteDevServer } from 'vite';
-import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
+import { axtapeVitePlugin } from '../../dist/vite/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 import type {
   ActAndTraceResult,
-  BugTapeV1,
+  AxTapeV1,
   InspectStylesResult,
   LayoutAuditResult,
   ScrollMapResult,
   SessionInfo,
-} from '../../packages/core/dist/index.js';
+} from '../../dist/core/index.js';
 
 const FIXTURE_HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>bugtape Phase 1 Fixture</title>
+    <title>axtape Phase 1 Fixture</title>
     <style>
       * { box-sizing: border-box; }
       body { margin: 0; font-family: sans-serif; background: #ffffff; color: #111111; }
@@ -117,11 +117,11 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
   let viteServer: ViteDevServer;
   let browser: Browser;
   let baseUrl: string;
-  let mcp: BugtapeMcpHandler;
+  let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase1-'));
-    tapesDir = path.join(tmpDir, '.bugtape', 'tapes');
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase1-'));
+    tapesDir = path.join(tmpDir, '.axtape', 'tapes');
     await writeFile(path.join(tmpDir, 'index.html'), FIXTURE_HTML, 'utf8');
     await writeFile(path.join(tmpDir, 'main.js'), FIXTURE_JS, 'utf8');
 
@@ -129,7 +129,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
       root: tmpDir,
       logLevel: 'silent',
       server: { host: '127.0.0.1', port: 0 },
-      plugins: [bugtapeVitePlugin({ tapesDir })],
+      plugins: [axtapeVitePlugin({ tapesDir })],
     });
     await viteServer.listen();
 
@@ -138,7 +138,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
       throw new Error('Failed to bind Vite dev server port');
     }
     baseUrl = `http://127.0.0.1:${address.port}`;
-    mcp = new BugtapeMcpHandler({ bridgeUrl: baseUrl });
+    mcp = new AxtapeMcpHandler({ bridgeUrl: baseUrl });
 
     browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
@@ -163,7 +163,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     // Wait for browser WebSocket hello to register session in bridge
     let sessions: SessionInfo[] = [];
     for (let i = 0; i < 30; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       if (!res.isError) {
         sessions = (res.payload as { sessions: SessionInfo[] }).sessions;
         if (sessions.length > 0 && sessions[0]!.viewport.width === 390) break;
@@ -176,7 +176,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     const sessionId = sessions[0]!.sessionId;
 
     // 1. layoutAudit: detects CLICK_OCCLUDED (#pay-btn covered by #sticky-banner) & CLIPPED_INTERACTIVE
-    const auditRes = await mcp.callTool('bugtape_layout_audit', { sessionId });
+    const auditRes = await mcp.callTool('axtape_layout_audit', { sessionId });
     expect(auditRes.isError).toBe(false);
     const audit = auditRes.payload as LayoutAuditResult;
     const occluded = audit.anomalies.find(
@@ -191,14 +191,14 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(clipped).toBeDefined();
 
     // 2. scrollMap: detects nested #order-list container and #sticky-banner fixed overlay
-    const scrollRes = await mcp.callTool('bugtape_scroll_map', { sessionId });
+    const scrollRes = await mcp.callTool('axtape_scroll_map', { sessionId });
     expect(scrollRes.isError).toBe(false);
     const sMap = scrollRes.payload as ScrollMapResult;
     expect(sMap.containers.some(c => c.target.selector === '#order-list')).toBe(true);
     expect(sMap.stickyOverlays.some(o => o.target.selector === '#sticky-banner')).toBe(true);
 
     // 3. inspectStyles (CSS X-ray): detects flex ancestor, stacking context creator, clipping, and contrast
-    const styleRes = await mcp.callTool('bugtape_inspect_styles', {
+    const styleRes = await mcp.callTool('axtape_inspect_styles', {
       sessionId,
       selector: '[data-testid="clipped-cta"]',
     });
@@ -215,7 +215,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(styles.typography.contrastRatio).toBeGreaterThan(7);
 
     // Self-repairable error on missing selector
-    const missingStyleRes = await mcp.callTool('bugtape_inspect_styles', {
+    const missingStyleRes = await mcp.callTool('axtape_inspect_styles', {
       sessionId,
       selector: '#nonexistent-btn',
     });
@@ -226,7 +226,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
 
     // 4. actAndTrace: occluded click vs dead click vs working click
     const occludedClick = (
-      await mcp.callTool('bugtape_act_and_trace', {
+      await mcp.callTool('axtape_act_and_trace', {
         sessionId,
         action: 'click',
         selector: '#pay-btn',
@@ -236,7 +236,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(occludedClick.occludedBy?.selector).toBe('#sticky-banner');
 
     const deadClick = (
-      await mcp.callTool('bugtape_act_and_trace', {
+      await mcp.callTool('axtape_act_and_trace', {
         sessionId,
         action: 'click',
         selector: '#dead-btn',
@@ -246,7 +246,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(deadClick.anomalies.some(a => a.code === 'DEAD_CLICK')).toBe(true);
 
     const goodClick = (
-      await mcp.callTool('bugtape_act_and_trace', {
+      await mcp.callTool('axtape_act_and_trace', {
         sessionId,
         action: 'click',
         selector: '#apply-coupon',
@@ -256,37 +256,37 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(goodClick.deadClick).toBe(false);
     expect(goodClick.effect.domMutations).toBeGreaterThan(0);
 
-    // 5. Human clicks "Send to Agent" inside <bugtape-pill> Shadow DOM -> MCP fetches pushed tape
-    await page.locator('bugtape-pill >> #send').click();
+    // 5. Human clicks "Send to Agent" inside <axtape-pill> Shadow DOM -> MCP fetches pushed tape
+    await page.locator('axtape-pill >> #send').click();
     await new Promise(r => setTimeout(r, 150));
 
-    const tapeRes = await mcp.callTool('bugtape_get_latest_tape', { sessionId });
+    const tapeRes = await mcp.callTool('axtape_get_latest_tape', { sessionId });
     expect(tapeRes.isError).toBe(false);
-    const tape = tapeRes.payload as BugTapeV1;
-    expect(tape.schema).toBe('bugtape@1');
+    const tape = tapeRes.payload as AxTapeV1;
+    expect(tape.schema).toBe('axtape@1');
     expect(tape.anomalies.some(a => a.code === 'CLICK_OCCLUDED')).toBe(true);
 
-    // 6. Save tape via MCP and verify on-disk bugtape@1 JSON
-    const saveRes = await mcp.callTool('bugtape_save_tape', {
+    // 6. Save tape via MCP and verify on-disk axtape@1 JSON
+    const saveRes = await mcp.callTool('axtape_save_tape', {
       sessionId,
       filename: 'phase1-check.json',
     });
     expect(saveRes.isError).toBe(false);
     const saved = saveRes.payload as { filePath: string; tapeId: string; byteLength: number };
-    const diskTape = JSON.parse(await readFile(saved.filePath, 'utf8')) as BugTapeV1;
-    expect(diskTape.schema).toBe('bugtape@1');
+    const diskTape = JSON.parse(await readFile(saved.filePath, 'utf8')) as AxTapeV1;
+    expect(diskTape.schema).toBe('axtape@1');
     expect(diskTape.id).toBe(saved.tapeId);
 
     await context.close();
   });
 
-  it('emits 0 bytes of bugtape dev runtime in production vite build', async () => {
+  it('emits 0 bytes of axtape dev runtime in production vite build', async () => {
     const outDir = path.join(tmpDir, 'dist-prod');
     await viteBuild({
       root: tmpDir,
       logLevel: 'silent',
       build: { outDir, emptyOutDir: true },
-      plugins: [bugtapeVitePlugin({ tapesDir })],
+      plugins: [axtapeVitePlugin({ tapesDir })],
     });
 
     const walk = async (dir: string): Promise<string[]> => {
@@ -304,9 +304,9 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
     expect(builtFiles.length).toBeGreaterThan(0);
     for (const file of builtFiles) {
       const content = await readFile(file, 'utf8');
-      expect(content).not.toContain('__BUGTAPE');
-      expect(content).not.toContain('bugtape-pill');
-      expect(content).not.toContain('/__bugtape');
+      expect(content).not.toContain('__AXTAPE');
+      expect(content).not.toContain('axtape-pill');
+      expect(content).not.toContain('/__axtape');
     }
   });
 });

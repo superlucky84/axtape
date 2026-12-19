@@ -17,7 +17,7 @@ export function App() {
   return (
     <div style={{ fontFamily: 'system-ui, sans-serif', padding: 16, paddingBottom: fixed ? 140 : 40 }}>
       <header style={{ marginBottom: 12 }}>
-        <h1 style={{ fontSize: 20, margin: 0 }}>bugtape React Checkout Demo</h1>
+        <h1 style={{ fontSize: 20, margin: 0 }}>axtape React Checkout Demo</h1>
         <p style={{ margin: '4px 0 0', fontSize: 13, color: '#475569' }}>
           Mode: <strong>{fixed ? 'fixed' : 'buggy'}</strong>
         </p>

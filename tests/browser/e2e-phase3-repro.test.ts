@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
-import { replayTape } from '../../packages/repro/dist/index.js';
-import type { BugTapeV1 } from '../../packages/core/dist/index.js';
+import { replayTape } from '../../dist/repro/index.js';
+import type { AxTapeV1 } from '../../dist/core/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 
 function renderCheckoutPage(fixed: boolean, withRecorder = false): string {
@@ -55,16 +55,16 @@ function renderCheckoutPage(fixed: boolean, withRecorder = false): string {
 </html>`;
 }
 
-describe('Phase 3 E2E: @bugtape/recorder prod capture -> @bugtape/repro replay, screenshot & test export', () => {
+describe('Phase 3 E2E: axtape/recorder prod capture -> axtape/repro replay, screenshot & test export', () => {
   let server: http.Server;
   let browser: Browser;
   let baseUrl: string;
   let tmpDir: string;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase3-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase3-'));
     const recorderCode = await readFile(
-      path.resolve(process.cwd(), 'packages/recorder/dist/recorder.min.js'),
+      path.resolve(process.cwd(), 'dist/recorder/recorder.min.js'),
       'utf8',
     );
 
@@ -122,7 +122,7 @@ describe('Phase 3 E2E: @bugtape/recorder prod capture -> @bugtape/repro replay, 
     });
 
     const tape = await page.evaluate(() => {
-      return (window as unknown as { __rec: { exportTape: (n: string) => BugTapeV1 } }).__rec.exportTape(
+      return (window as unknown as { __rec: { exportTape: (n: string) => AxTapeV1 } }).__rec.exportTape(
         'User alice.secret@example.com could not click Pay Now',
       );
     });
@@ -130,7 +130,7 @@ describe('Phase 3 E2E: @bugtape/recorder prod capture -> @bugtape/repro replay, 
 
     // Verify PII redaction on exported production tape
     const tapeJson = JSON.stringify(tape);
-    expect(tape.schema).toBe('bugtape@1');
+    expect(tape.schema).toBe('axtape@1');
     expect(tape.source).toBe('prod-recorder');
     expect(tapeJson).not.toContain('alice.secret@example.com');
     expect(tapeJson).not.toContain('super_secret_jwt');
@@ -161,6 +161,6 @@ describe('Phase 3 E2E: @bugtape/recorder prod capture -> @bugtape/repro replay, 
     const specContent = await readFile(exportTestPath, 'utf8');
     expect(specContent).toContain('@playwright/test');
     expect(specContent).toContain('#pay-btn');
-    expect(specContent).not.toContain('@bugtape/');
+    expect(specContent).not.toContain('@axtape/');
   });
 });

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { redactSensitiveText, redactUrl } from '../../packages/core/dist/index.js';
-import { redactPii, redactProdUrl } from '../../packages/recorder/dist/index.js';
-import { BugtapeBridge } from '../../packages/bridge/dist/index.js';
+import { redactSensitiveText, redactUrl } from '../../dist/core/index.js';
+import { redactPii, redactProdUrl } from '../../dist/recorder/index.js';
+import { AxtapeBridge } from '../../dist/bridge/index.js';
 
 function attemptWs(
   url: string,
@@ -33,7 +33,7 @@ describe('Phase 5 Hardening: 100+ adversarial PII redaction payloads', () => {
   const bearerSamples = Array.from({ length: 25 }, (_, i) => `Bearer sk_live_secret_token_${i}_xyz987`);
   const phoneSamples = Array.from({ length: 15 }, (_, i) => `010-${String(1000 + i)}-${String(5000 + i)}`);
 
-  it('scrubs 115+ adversarial payloads across both @bugtape/core and @bugtape/recorder with zero leaks', () => {
+  it('scrubs 115+ adversarial payloads across both axtape and axtape/recorder with zero leaks', () => {
     for (const email of emailSamples) {
       const payload = JSON.stringify({ error: 'auth_failed', account: email });
       expect(redactSensitiveText(payload)).not.toContain(email);
@@ -68,7 +68,7 @@ describe('Phase 5 Hardening: 100+ adversarial PII redaction payloads', () => {
     const urls = [
       'https://app.test/callback?code=secret_oauth_code&state=xyz',
       '/relative/path?password=hunter2&email=a@b.com',
-      'http://[::1]:5173/?__bugtape_token=abcdef123456',
+      'http://[::1]:5173/?__axtape_token=abcdef123456',
       'not a valid url ?secret=12345',
     ];
     for (const u of urls) {
@@ -83,30 +83,30 @@ describe('Phase 5 Hardening: 100+ adversarial PII redaction payloads', () => {
 });
 
 describe('Phase 5 Hardening: Bridge security & expired token replay rejection', () => {
-  let bridge: BugtapeBridge | null = null;
+  let bridge: AxtapeBridge | null = null;
 
   afterEach(async () => {
     await bridge?.close();
     bridge = null;
   });
 
-  it('rejects expired token replay, malformed origins, and /__bugtape/pairing when lan is disabled', async () => {
-    // 1. Default loopback-only bridge rejects /__bugtape/pairing
-    bridge = new BugtapeBridge({ lan: false });
+  it('rejects expired token replay, malformed origins, and /__axtape/pairing when lan is disabled', async () => {
+    // 1. Default loopback-only bridge rejects /__axtape/pairing
+    bridge = new AxtapeBridge({ lan: false });
     const { baseUrl } = await bridge.listen(0, '127.0.0.1');
-    const pairingDenied = await fetch(`${baseUrl}/__bugtape/pairing`);
+    const pairingDenied = await fetch(`${baseUrl}/__axtape/pairing`);
     expect(pairingDenied.status).toBe(400);
     await bridge.close();
 
     // 2. Short-TTL LAN bridge rejects expired token replay & malformed origins
-    bridge = new BugtapeBridge({
+    bridge = new AxtapeBridge({
       lan: true,
       lanHost: '127.0.0.1',
       requireTokenAlways: true,
       pairingTtlMs: 50,
     });
     const { port } = await bridge.listen(0, '127.0.0.1');
-    const wsBase = `ws://127.0.0.1:${port}/__bugtape/ws`;
+    const wsBase = `ws://127.0.0.1:${port}/__axtape/ws`;
 
     const pairing = await bridge.issuePairing({ port, ttlMs: 50 });
 

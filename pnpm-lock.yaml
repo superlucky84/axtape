@@ -7,10 +7,20 @@ settings:
 importers:
 
   .:
+    dependencies:
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.3
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.8
+      '@types/qrcode':
+        specifier: ^1.5.5
+        version: 1.5.6
       '@types/ws':
         specifier: ^8.5.13
         version: 8.18.2
@@ -29,15 +39,12 @@ importers:
       vitest:
         specifier: ^3.0.5
         version: 3.2.7(@types/node@22.20.8)
-      ws:
-        specifier: ^8.18.0
-        version: 8.23.3
 
   examples/react-checkout-demo:
     dependencies:
-      '@bugtape/recorder':
+      axtape:
         specifier: workspace:*
-        version: link:../../packages/recorder
+        version: link:../..
       react:
         specifier: ^19.0.0
         version: 19.3.1
@@ -45,9 +52,6 @@ importers:
         specifier: ^19.0.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
-      '@bugtape/vite':
-        specifier: workspace:*
-        version: link:../../packages/vite
       '@types/react':
         specifier: ^19.0.0
         version: 19.3.4
@@ -59,74 +63,6 @@ importers:
         version: 4.7.0(vite@6.4.6(@types/node@22.20.8))
       vite:
         specifier: ^6.0.11
-        version: 6.4.6(@types/node@22.20.8)
-
-  packages/adapter-lithent:
-    dependencies:
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-
-  packages/adapter-state-ref:
-    dependencies:
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-
-  packages/bridge:
-    dependencies:
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-      qrcode:
-        specifier: ^1.5.4
-        version: 1.5.4
-      ws:
-        specifier: ^8.18.0
-        version: 8.23.3
-    devDependencies:
-      '@types/qrcode':
-        specifier: ^1.5.5
-        version: 1.5.6
-
-  packages/cli:
-    dependencies:
-      '@bugtape/mcp':
-        specifier: workspace:*
-        version: link:../mcp
-      '@bugtape/repro':
-        specifier: workspace:*
-        version: link:../repro
-
-  packages/core: {}
-
-  packages/mcp:
-    dependencies:
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-
-  packages/recorder: {}
-
-  packages/repro:
-    dependencies:
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-      playwright-core:
-        specifier: '>=1.40.0'
-        version: 1.66.0
-
-  packages/vite:
-    dependencies:
-      '@bugtape/bridge':
-        specifier: workspace:*
-        version: link:../bridge
-      '@bugtape/core':
-        specifier: workspace:*
-        version: link:../core
-      vite:
-        specifier: '>=5.0.0'
         version: 6.4.6(@types/node@22.20.8)
 
 packages:

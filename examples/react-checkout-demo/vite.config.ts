@@ -1,12 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { bugtapeVitePlugin } from '@bugtape/vite';
+import { axtapeVitePlugin } from 'axtape/vite';
 
 export default defineConfig({
   plugins: [
     react(),
-    bugtapeVitePlugin({
-      remote: process.env.BUGTAPE_LAN === '1',
+    axtapeVitePlugin({
+      remote: process.env.AXTAPE_LAN === '1',
     }),
   ],
 });

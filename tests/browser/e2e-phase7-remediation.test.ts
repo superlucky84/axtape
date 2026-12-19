@@ -5,17 +5,17 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
-import { bugtapeVitePlugin } from '../../packages/vite/dist/index.js';
-import { BugtapeMcpHandler } from '../../packages/mcp/dist/index.js';
-import { replayTape } from '../../packages/repro/dist/index.js';
-import type { BugTapeV1, LayoutAuditResult, SessionInfo } from '../../packages/core/dist/index.js';
+import { axtapeVitePlugin } from '../../dist/vite/index.js';
+import { AxtapeMcpHandler } from '../../dist/mcp/index.js';
+import { replayTape } from '../../dist/repro/index.js';
+import type { AxTapeV1, LayoutAuditResult, SessionInfo } from '../../dist/core/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 
 const REMEDIATION_HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>bugtape Phase 7 Remediation Fixture</title>
+    <title>axtape Phase 7 Remediation Fixture</title>
     <style>
       body { margin: 0; font-family: sans-serif; padding: 12px; }
       #scrollable-list {
@@ -62,10 +62,10 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
   let browser: Browser;
   let viteUrl: string;
   let reproUrl: string;
-  let mcp: BugtapeMcpHandler;
+  let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'bugtape-phase7-'));
+    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase7-'));
     await writeFile(path.join(tmpDir, 'index.html'), REMEDIATION_HTML, 'utf8');
 
     viteServer = await createViteServer({
@@ -73,7 +73,7 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
       logLevel: 'silent',
       server: { host: '127.0.0.1', port: 0 },
       plugins: [
-        bugtapeVitePlugin({
+        axtapeVitePlugin({
           remote: true,
           lanHost: '127.0.0.1',
           requireTokenAlways: true,
@@ -85,7 +85,7 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
     const addr = viteServer.httpServer?.address();
     if (!addr || typeof addr === 'string') throw new Error('Failed to bind Vite port');
     viteUrl = `http://127.0.0.1:${addr.port}`;
-    mcp = new BugtapeMcpHandler({ bridgeUrl: viteUrl });
+    mcp = new AxtapeMcpHandler({ bridgeUrl: viteUrl });
 
     // Standalone HTTP server for repro clipping & keyboard tests
     reproServer = http.createServer((req, res) => {
@@ -123,7 +123,7 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
   });
 
   it('scrubs QR token from window.location, preserves pairing across reload, ignores scrollable-list clipping, and survives concurrent actAndTrace', async () => {
-    const pairing = (await (await fetch(`${viteUrl}/__bugtape/pairing`)).json()) as {
+    const pairing = (await (await fetch(`${viteUrl}/__axtape/pairing`)).json()) as {
       url: string;
       token: string;
     };
@@ -134,14 +134,14 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
 
     // 1. Token scrubbed from URL address bar and stored in sessionStorage
     const urlAfterInit = page.url();
-    expect(urlAfterInit).not.toContain('__bugtape_token');
-    const storedToken = await page.evaluate(() => window.sessionStorage.getItem('__bugtape_token'));
+    expect(urlAfterInit).not.toContain('__axtape_token');
+    const storedToken = await page.evaluate(() => window.sessionStorage.getItem('__axtape_token'));
     expect(storedToken).toBe(pairing.token);
 
     // Wait for session registration
     let sessionId = '';
     for (let i = 0; i < 30; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       const list = (res.payload as { sessions: SessionInfo[] }).sessions ?? [];
       if (list.length > 0 && list[0]!.viewport.width === 390) {
         sessionId = list[0]!.sessionId;
@@ -155,7 +155,7 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
     await page.reload({ waitUntil: 'networkidle' });
     let reconnectedId = '';
     for (let i = 0; i < 30; i++) {
-      const res = await mcp.callTool('bugtape_list_sessions');
+      const res = await mcp.callTool('axtape_list_sessions');
       const list = (res.payload as { sessions: SessionInfo[] }).sessions ?? [];
       if (list.length > 0 && list[0]!.viewport.width === 390) {
         reconnectedId = list[0]!.sessionId;
@@ -166,7 +166,7 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
     expect(reconnectedId).toBeTruthy();
 
     // 3. layoutAudit flags #hard-clipped-btn (overflow:hidden) but NOT #scroll-btn-2 (scrollable list)
-    const audit = (await mcp.callTool('bugtape_layout_audit', { sessionId: reconnectedId }))
+    const audit = (await mcp.callTool('axtape_layout_audit', { sessionId: reconnectedId }))
       .payload as LayoutAuditResult;
     expect(
       audit.anomalies.some(a => a.code === 'CLIPPED_INTERACTIVE' && a.target?.selector === '#hard-clipped-btn'),
@@ -183,8 +183,8 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
     expect(fetchBefore).toBe('function');
 
     await Promise.all([
-      mcp.callTool('bugtape_act_and_trace', { sessionId: reconnectedId, action: 'click', selector: '#concurrent-btn', settleMs: 120 }),
-      mcp.callTool('bugtape_act_and_trace', { sessionId: reconnectedId, action: 'click', selector: '#concurrent-btn', settleMs: 60 }),
+      mcp.callTool('axtape_act_and_trace', { sessionId: reconnectedId, action: 'click', selector: '#concurrent-btn', settleMs: 120 }),
+      mcp.callTool('axtape_act_and_trace', { sessionId: reconnectedId, action: 'click', selector: '#concurrent-btn', settleMs: 60 }),
     ]);
 
     const fetchRestored = await page.evaluate(
@@ -196,8 +196,8 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
   });
 
   it('repro accurately verifies CLIPPED_INTERACTIVE and FOCUSED_INPUT_HIDDEN_BY_KEYBOARD without false-negative FIXED', async () => {
-    const clipTape: BugTapeV1 = {
-      schema: 'bugtape@1',
+    const clipTape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_clip_only',
       createdAt: '2026-12-18T00:00:00.000Z',
       source: 'dev-live',
@@ -220,8 +220,8 @@ describe('Phase 7 E2E Remediation: QR token scrubbing, scrollable false-positive
     const fixedClip = await replayTape(clipTape, { url: `${reproUrl}/clip-fixed` });
     expect(fixedClip.status).toBe('FIXED');
 
-    const kbTape: BugTapeV1 = {
-      schema: 'bugtape@1',
+    const kbTape: AxTapeV1 = {
+      schema: 'axtape@1',
       id: 'bt_kb_only',
       createdAt: '2026-12-18T00:00:00.000Z',
       source: 'dev-remote-qr',

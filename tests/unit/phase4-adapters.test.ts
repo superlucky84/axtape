@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { LiveObserver } from '../../packages/core/dist/index.js';
-import { createLithentAdapter } from '../../packages/adapter-lithent/dist/index.js';
-import { createStateRefAdapter } from '../../packages/adapter-state-ref/dist/index.js';
+import { LiveObserver } from '../../dist/core/index.js';
+import { createLithentAdapter } from '../../dist/adapter-lithent/index.js';
+import { createStateRefAdapter } from '../../dist/adapter-state-ref/index.js';
 
-describe('Phase 4: Tier-2 Deep Adapters (@bugtape/adapter-lithent & @bugtape/adapter-state-ref)', () => {
-  it('supports scheduler-idle waitForStable and causal renew traces in @bugtape/adapter-lithent', async () => {
+describe('Phase 4: Tier-2 Deep Adapters (axtape/adapter-lithent & axtape/adapter-state-ref)', () => {
+  it('supports scheduler-idle waitForStable and causal renew traces in axtape/adapter-lithent', async () => {
     let settled = false;
     const adapter = createLithentAdapter({
       whenIdle: async () => {
@@ -45,7 +45,7 @@ describe('Phase 4: Tier-2 Deep Adapters (@bugtape/adapter-lithent & @bugtape/ada
     expect(res.reason).toContain('40ms');
   });
 
-  it('captures path-level writes, draft diffs, and redacts value previews in @bugtape/adapter-state-ref', () => {
+  it('captures path-level writes, draft diffs, and redacts value previews in axtape/adapter-state-ref', () => {
     const adapter = createStateRefAdapter({ includeValuePreview: true });
     adapter.recordWrite('user.address.city', 'Seoul', 'Busan');
     adapter.recordWrite('user.email', '', 'secret@company.io');
