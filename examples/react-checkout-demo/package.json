@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "axtape": "workspace:*",
+    "@axtape/core": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

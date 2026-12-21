@@ -42,7 +42,7 @@ importers:
 
   examples/react-checkout-demo:
     dependencies:
-      axtape:
+      '@axtape/core':
         specifier: workspace:*
         version: link:../..
       react:

@@ -215,10 +215,10 @@ export interface AxTapeAdapter {
   - *Decision*: Dev pairing/MCP/overlay ships exclusively in dev builds (0B in prod); production `axtape/recorder` is write-only, PII-redacted by default, and capped at <= 2.5 KB Brotli.
   - *Rationale*: Eliminates security and bundle-size objections for production adoption.
   - *Validation*: Phase 3 & Phase 5 bundle size and redaction hardening tests (`M-3`).
-- [x] **DC-3 (Confirmed — Updated for Release): Single publishable `axtape` package with subpath exports.**
-  - *Decision*: Rename repository & package from `bugtape` (collides with existing npm `bugtape@0.1.13`) to `axtape`, and publish a single unscoped `axtape` package exposing clean subpaths (`axtape`, `axtape/vite`, `axtape/recorder`, `axtape/mcp`, `axtape/repro`, `axtape/bridge`, `axtape/adapter-lithent`, `axtape/adapter-state-ref`) plus `bin: axtape`, with `vite` and `playwright-core` as optional peer dependencies.
-  - *Rationale*: Eliminates npm org setup friction and multi-package version skew while keeping `axtape/recorder` completely dependency-free and tree-shakeable (<= 2.5 KB Brotli) and avoiding forced Playwright installs.
-  - *Validation*: Build, strict typecheck, 0B Vite production check, `axtape/recorder` Brotli size gate, and `npm pack --dry-run`.
+- [x] **DC-3 (Confirmed — Updated for Release): Single publishable `@axtape/core` package with subpath exports.**
+  - *Decision*: Publish under the `@axtape` npm organization as a single scoped `@axtape/core` package exposing clean subpaths (`@axtape/core`, `@axtape/core/vite`, `@axtape/core/recorder`, `@axtape/core/mcp`, `@axtape/core/repro`, `@axtape/core/bridge`, `@axtape/core/adapter-lithent`, `@axtape/core/adapter-state-ref`) plus `bin: axtape`, with `vite` and `playwright-core` as optional peer dependencies.
+  - *Rationale*: Unscoped `axtape` is rejected by npm's typosquatting filter (edit distance ≤ 2 from `tape`). Using `@axtape/core` preserves the `axtape` brand and `superlucky84/axtape` repository, avoids multi-package version skew, keeps `@axtape/core/recorder` completely dependency-free and tree-shakeable (<= 2.5 KB Brotli), and avoids forced Playwright installs.
+  - *Validation*: Build, strict typecheck, 0B Vite production check, `@axtape/core/recorder` Brotli size gate, and `npm pack --dry-run`.
 - [x] **DC-4 (Closed): LAN IP WebSocket + ephemeral token first for QR mobile pairing.**
   - *Decision*: Implement `--lan` local IP WebSocket pairing with ephemeral 256-bit tokens (15-min TTL) in Phase 2; defer optional external tunnel integration (`--tunnel`) to a future opt-in release.
   - *Rationale*: Avoids third-party binary/network coupling in MVP while supporting real iOS Safari and In-App WebViews on the same Wi-Fi immediately.

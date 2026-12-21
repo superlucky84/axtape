@@ -4,7 +4,7 @@
 
 Works with **any web app** — React, Next.js, Vue, Svelte, Vanilla HTML, and Lithent.
 
-> Status: **`v0.1.0` release-ready** — single npm package with subpath exports (`axtape/vite`, `axtape/recorder`, `axtape/mcp`, `axtape/repro`). See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
+> Status: **`v0.1.0` release-ready** — single scoped npm package (`@axtape/core`) with subpath exports (`@axtape/core/vite`, `@axtape/core/recorder`, `@axtape/core/mcp`, `@axtape/core/repro`). See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
 
 ---
 
@@ -23,7 +23,7 @@ AI coding agents can write 500 lines of frontend code in 30 seconds, yet still s
 | Human-AI live pair debugging ("Watch what I just clicked") | No | No | **Yes (Chrome + iOS WebView QR)** |
 | Layout, occlusion & CSS X-ray (`layoutAudit`, `inspectStyles`, `scrollMap`) | Raw DOM / screenshots | No | **~209–308 tokens structured JSON** |
 | Real iOS In-App WebView keyboard/viewport pairing (zero USB) | No | Partial | **Yes (LAN QR + 256-bit ephemeral token)** |
-| Production ~2.3 KB Brotli PII-redacted flight tape → local deterministic replay | No | Video / stack trace only | **Yes (`npx axtape repro` + `--screenshot` + `.spec.ts`)** |
+| Production ~2.3 KB Brotli PII-redacted flight tape → local deterministic replay | No | Video / stack trace only | **Yes (`npx @axtape/core repro` + `--screenshot` + `.spec.ts`)** |
 | Framework support | Universal | Universal | **Universal + Tier-2 adapters (`lithent`, `state-ref`)** |
 
 ---
@@ -33,7 +33,7 @@ AI coding agents can write 500 lines of frontend code in 30 seconds, yet still s
 ### 1. Install
 
 ```bash
-npm install -D axtape
+npm install -D @axtape/core
 ```
 
 ### 2. Add the dev-only Vite plugin (0 B in production `vite build`)
@@ -42,7 +42,7 @@ npm install -D axtape
 // vite.config.ts
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { axtapeVitePlugin } from 'axtape/vite';
+import { axtapeVitePlugin } from '@axtape/core/vite';
 
 export default defineConfig({
   plugins: [
@@ -56,14 +56,14 @@ export default defineConfig({
 
 ### 3. Connect `axtape mcp` to Claude Code, Codex CLI, or Antigravity
 
-Point your local MCP config at `npx axtape mcp` (defaults to `http://127.0.0.1:5173`, or set `AXTAPE_BRIDGE_URL`):
+Point your local MCP config at `npx -y @axtape/core mcp` (defaults to `http://127.0.0.1:5173`, or set `AXTAPE_BRIDGE_URL`):
 
 ```json
 {
   "mcpServers": {
     "axtape": {
       "command": "npx",
-      "args": ["-y", "axtape", "mcp", "--bridge-url", "http://127.0.0.1:5173"]
+      "args": ["-y", "@axtape/core", "mcp", "--bridge-url", "http://127.0.0.1:5173"]
     }
   }
 }
@@ -81,7 +81,7 @@ Available MCP tools:
 ### 4. Capture PII-redacted tapes in production (`~2.3 KB` Brotli, zero deps)
 
 ```ts
-import { createFlightRecorder } from 'axtape/recorder';
+import { createFlightRecorder } from '@axtape/core/recorder';
 
 const recorder = createFlightRecorder();
 recorder.start();
@@ -93,7 +93,7 @@ const tape = recorder.exportTape('Checkout button unresponsive');
 ### 5. Replay deterministically & export a standalone Playwright regression test
 
 ```bash
-npx axtape repro .axtape/tapes/react-checkout.json \
+npx @axtape/core repro .axtape/tapes/react-checkout.json \
   --url http://127.0.0.1:5173 \
   --screenshot .axtape/before.png \
   --export-test tests/checkout-regression.spec.ts
@@ -107,8 +107,8 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 - **`axtape_layout_audit` payload**: **209 tokens** (identifies both `#sticky-promo` occluding `[data-testid="checkout-submit"]` and `#coupon-card` clipping `[data-testid="apply-discount"]` in 1 call)
 - **Full `axtape@1` flight tape**: **308 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
-- **`axtape/recorder` production bundle**: **~2.3 KB Brotli** (0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing)
-- **`axtape/vite` production overhead**: **0 B** verified in `vite build`
+- **`@axtape/core/recorder` production bundle**: **~2.3 KB Brotli** (0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing)
+- **`@axtape/core/vite` production overhead**: **0 B** verified in `vite build`
 
 ---
 
@@ -116,14 +116,14 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 | Subpath | Role |
 | --- | --- |
-| `axtape` (`bin: axtape`) | Core `axtape@1` types/probes + unified CLI (`axtape mcp`, `axtape repro`) |
-| `axtape/vite` | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod, auto-enables `server.host` when `remote: true`) |
-| `axtape/recorder` | Zero-dep `~2.3 KB` Brotli write-only production flight recorder |
-| `axtape/repro` | Deterministic Playwright replay (`REPRODUCED` / `FIXED` / `DIVERGED`), `--screenshot`, and `--export-test` |
-| `axtape/mcp` | Thin `stdio` MCP server exposing all 7 tools with self-repairable errors |
-| `axtape/bridge` | Local HTTP/WebSocket hub (`127.0.0.1` default) + opt-in LAN QR pairing (`256-bit` TTL tokens, origin checks) |
-| `axtape/adapter-lithent` | Optional Tier-2 adapter: scheduler-idle `waitForStable()` & causal `renew()` traces |
-| `axtape/adapter-state-ref` | Optional Tier-2 adapter: path-level write journal & `createDraft` diff snapshots |
+| `@axtape/core` (`bin: axtape`) | Core `axtape@1` types/probes + unified CLI (`axtape mcp`, `axtape repro`) |
+| `@axtape/core/vite` | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod, auto-enables `server.host` when `remote: true`) |
+| `@axtape/core/recorder` | Zero-dep `~2.3 KB` Brotli write-only production flight recorder |
+| `@axtape/core/repro` | Deterministic Playwright replay (`REPRODUCED` / `FIXED` / `DIVERGED`), `--screenshot`, and `--export-test` |
+| `@axtape/core/mcp` | Thin `stdio` MCP server exposing all 7 tools with self-repairable errors |
+| `@axtape/core/bridge` | Local HTTP/WebSocket hub (`127.0.0.1` default) + opt-in LAN QR pairing (`256-bit` TTL tokens, origin checks) |
+| `@axtape/core/adapter-lithent` | Optional Tier-2 adapter: scheduler-idle `waitForStable()` & causal `renew()` traces |
+| `@axtape/core/adapter-state-ref` | Optional Tier-2 adapter: path-level write journal & `createDraft` diff snapshots |
 
 ---
 
