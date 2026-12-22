@@ -111,3 +111,54 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
   - `llms.txt` and `skills/axtape/SKILL.md` are concise, accurate for `@axtape/core` v0.2, and included in the published tarball.
   - All CLI commands emit valid, machine-readable JSON when `--json` is passed.
 
+---
+
+## M-11 — Zero-Install Chrome Extension on HTTPS App via Auto-Started Bridge & MCP
+- **Covers**: `RQ-18`, `RQ-19`, `RQ-22`, `DC-10`, `DC-13`
+- **Steps**:
+  1. Run `npx @axtape/core extension-path` and load the printed `dist/extension` folder in `chrome://extensions` (Developer mode → Load unpacked).
+  2. Ensure no standalone `axtape bridge` is running, then connect an AI coding agent (`axtape mcp` with default bridge resolution). Verify `GET http://127.0.0.1:4848/__axtape/health` returns `{ ok: true, service: "axtape-bridge" }`.
+  3. Open an HTTPS app with zero `@axtape/core` dependency (e.g., an HTTPS React Router 7 SSR dev app or an HTTPS site with strict CSP), click the `axtape` extension icon, and click **Attach this tab**.
+  4. From the AI agent, run `axtape_list_sessions`, `axtape_layout_audit`, and `axtape_inspect_styles`.
+- **Pass Criteria**:
+  - Target project's `package.json`, lockfile, and Vite/SSR config remain completely unmodified.
+  - `<axtape-pill>` shows connected (`axtape`), `axtape_list_sessions` lists the tab with `source: "dev-extension"`, and MCP diagnostic tools return valid structured JSON without CSP or mixed-content errors.
+  - Also verify running `axtape bridge` explicitly in a terminal causes `axtape mcp` to reuse that existing bridge cleanly without port conflict.
+
+## M-12 — Per-Host `document_start` Auto-Attach Across Reloads & Permission Revocation
+- **Covers**: `RQ-20`, `DC-11`
+- **Steps**:
+  1. On a newly loaded extension, confirm Chrome does **not** grant all-sites host access at install.
+  2. Open a dev origin (e.g., `https://local-www.joongang.co.kr/mynews` or `http://localhost:5173`), open the extension popup, and enable **Auto-attach on `<origin>`**. Approve the native Chrome origin permission prompt.
+  3. Trigger a page reload that emits an early script/network error during initial page load (`DOMContentLoaded`), then inspect the tape via `axtape_get_latest_tape`.
+  4. Navigate to an unrelated site (e.g., `https://example.com`) and verify `<axtape-pill>` is **not** injected.
+  5. Disable **Auto-attach** (or revoke the origin's site access in `chrome://extensions`), reload the dev origin, and verify `<axtape-pill>` no longer auto-injects.
+- **Pass Criteria**:
+  - Early load-time console/network errors on the opted-in origin are captured automatically across reload via `document_start` injection.
+  - Unrelated origins remain untouched; revoking permission cleanly removes dynamic content scripts with no console errors.
+
+## M-13 — Element Picker (`Pick`) with HTML Comments, Resource Summary & Clipboard Pin
+- **Covers**: `RQ-21`, `RQ-7`, `RQ-11`, `DC-12`
+- **Steps**:
+  1. Open a page containing HTML debug comments (e.g., Moka `?cache=N&debug` or template comments) and local/CDN script assets, with `axtape` attached.
+  2. Click **Pick** on `<axtape-pill>`, hover elements (verifying hover highlight ignores `<axtape-pill>` itself and `Esc` cancels cleanly), and click a target element inside an HTML-comment-annotated section.
+  3. Enter a 1-line note (e.g., `"button click ignored on mobile"`), click **Copy Pin**, and also click **Send to Agent**.
+  4. Call `axtape_get_latest_tape` from the AI agent and inspect `pinnedTarget` and `note`.
+  5. Verify `dist/recorder/recorder.min.js` Brotli size remains `<= 2.5 KB`.
+- **Pass Criteria**:
+  - `pinnedTarget` contains accurate `target`, `styles` (CSS X-ray), nearest redacted `htmlComments` (e.g., `tems:tp`/`ct`/`cp` markers without secrets), and redacted `resources.scripts` / `resources.stylesheets` (distinguishing `localhost` redirected scripts from CDN URLs).
+  - Clipboard contains a concise, readable pin summary ready to paste into chat.
+  - Production `dist/recorder/recorder.min.js` remains strictly `<= 2.5 KB` Brotli with zero dev/extension symbols.
+
+## M-14 — Scroll Timeline & Pinned Element Sticky/Scroll Trajectory
+- **Covers**: `RQ-21`, `RQ-23`, `DC-14`
+- **Steps**:
+  1. Attach `axtape` to a scrollable page with a `position: sticky` header/sidebar or scroll-triggered `.is-sticky` / `position: fixed` element.
+  2. Click **Pick** on `<axtape-pill>` and select the sticky element at the top of the page (`scrollY: 0`).
+  3. Scroll down past the sticky transition point and back up, then click **Send to Agent**.
+  4. Inspect `tape.events` and `tape.pinnedTarget.scrollTrace` via `axtape_get_latest_tape`.
+- **Pass Criteria**:
+  - `tape.events` contains compact debounced `kind: 'scroll'` entries without repeated identical `kind: 'viewport'` noise.
+  - `tape.pinnedTarget.scrollTrace` contains `<= 20` keyframes capturing `scrollY`, `rect`, `position`, `className` transitions, and `occludedBy` (if occluded mid-scroll).
+  - Clearing the pin or detaching leaves zero dangling listeners or `MutationObserver`s.
+

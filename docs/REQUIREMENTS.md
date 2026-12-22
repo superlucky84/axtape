@@ -47,27 +47,38 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 - **RQ-16 (Silent Failure Detection — `HANGING_REQUEST`)**: Both `LiveObserver` and production `@axtape/core/recorder` MUST track pending `fetch` calls and emit a `HANGING_REQUEST` anomaly when a request remains unsettled past a configurable threshold (default `10_000ms`, `<= 0` to disable), redacting query strings and never capturing request bodies or auth headers, while keeping `dist/recorder/recorder.min.js` strictly **<= 2.5 KB Brotli**.
 - **RQ-17 (Agent Self-Discovery & Machine-Readable CLI)**: The package MUST ship a concise `llms.txt` and `skills/axtape/SKILL.md` documenting `axtape` workflows and tool contracts, and all CLI subcommands (`connect`, `init`, `repro`, `help`) MUST support `--json` structured output (including structured errors).
 
+### v0.3 Zero-Install Chrome Extension & Element Pin
+- **RQ-18 (Zero-Install Chrome Extension MV3 — No App Code or Dependency Changes)**: Developers MUST be able to attach `axtape` live pair-debugging (`LiveObserver`, semantic probes, `<axtape-pill>`, and MCP tools) to **any** web page (Vite/React Router 7 SSR apps, legacy MPAs, CMS pages, HTTPS apps with strict CSP) using a Manifest V3 Chrome extension without installing `@axtape/core` in the target project or editing its source/config files. Extension-to-bridge transport MUST relay through the extension background service worker so HTTPS pages with strict CSP or mixed-content restrictions still pair cleanly with the local loopback bridge.
+- **RQ-19 (Standalone `axtape bridge` CLI & Auto-Start/Reuse in `axtape mcp`)**: `axtape` MUST provide a standalone `axtape bridge [--port 4848] [--lan] [--json]` CLI command exposing a loopback-only `GET /__axtape/health` probe, and `axtape mcp` MUST automatically reuse an already-running loopback `axtape` bridge or auto-start one on `127.0.0.1:4848` when no explicit Vite/custom `--bridge-url` is running, while remaining 100% compatible with explicit `--bridge-url` / `AXTAPE_BRIDGE_URL` (e.g., Vite `:5173`).
+- **RQ-20 (Two-Tier Extension Attachment & `document_start` Auto-Attach)**: By default, the Chrome extension MUST require zero site-wide host permissions at install and attach on demand to the active tab (`activeTab`). Users MUST be able to opt in per origin (`optional_host_permissions`) to **Auto-attach on reload**, injecting the probe at `document_start` so initial page-load errors, early network failures, and startup anomalies are captured automatically; revoking permission MUST cleanly unregister auto-attach scripts for that origin.
+- **RQ-21 (Interactive Element Picker / Pin with Surrounding HTML Comments, Resource Context & Scroll Trajectory)**: `<axtape-pill>` MUST provide an interactive **Pick** mode allowing a human to click any DOM element to capture a compact `pinnedTarget` context (`SemanticTarget`, `inspectStyles` CSS X-ray, nearest enclosing/preceding redacted `<!-- ... -->` HTML comments, and redacted loaded script/stylesheet resource URLs), passively track compact scroll/state keyframes (`pinnedTarget.scrollTrace`: `scrollY`, container `scrollTop`, `rect`, `position`, `className`, `occludedBy`) as the user scrolls after pinning, attach an optional 1-line human note, and either push it to the agent via **Send to Agent** (`axtape@1`) or copy a compact pin summary to the clipboard for pasting into any chat window.
+- **RQ-23 (Debounced Scroll Timeline & Deduplicated Viewport Events)**: `LiveObserver` MUST record debounced page/container `scroll` events (`kind: 'scroll'`, container selector, `scrollTop`, `scrollHeight`) into the rolling event buffer and suppress consecutive identical `viewport` events so scroll-driven and sticky bugs preserve clean, token-efficient timelines.
+- **RQ-22 (Monorepo Single-Package Packaging & `axtape extension-path`)**: Extension source MUST live inside `superlucky84/axtape` (`extension/`), build cleanly into `dist/extension/` using the shared `axtape@1` client bundle, ship inside `@axtape/core` (`package.json` `files`), and expose `axtape extension-path [--json]` so users and AI agents can immediately locate the unpacked extension directory for `chrome://extensions`.
+
 ---
 
 ## 3. Non-Functional Constraints
 
 - **RQ-11 (Strict Dev vs. Prod Boundary)**: Dev inspection/control/MCP/WebSocket pairing code MUST be strictly dev-only (**0 B** in production bundles). Production `axtape/recorder` MUST be strictly write-only (cannot execute arbitrary remote commands or inspect live state remotely).
-- **RQ-12 (Security for Local/QR Bridge)**: The local dev WebSocket/MCP bridge MUST bind to `127.0.0.1` by default, require an explicit opt-in flag (`--lan` / QR pairing) with a short-lived one-time pairing token for mobile devices, and refuse cross-origin connections from untrusted origins.
+- **RQ-12 (Security for Local/QR Bridge)**: The local dev WebSocket/MCP bridge MUST bind to `127.0.0.1` by default, require an explicit opt-in flag (`--lan` / QR pairing) with a short-lived one-time pairing token for mobile devices, and refuse cross-origin connections from untrusted origins. Chrome extension (`chrome-extension://`) WebSocket connections MUST be accepted strictly from loopback (`127.0.0.1` / `::1`) only.
 - **RQ-13 (Cross-Platform Support)**: CLI, MCP server, and Vite plugin MUST work on macOS and Linux (Node.js 22+).
 
 ---
 
-## 4. Non-Goals (v1 / v0.2)
+## 4. Non-Goals (v1 / v0.2 / v0.3)
 
 - Replacing Playwright as a general-purpose browser automation engine (axtape complements Playwright and exports Playwright tests).
 - Building a hosted SaaS cloud backend, user accounts, or paid video session-replay storage (tapes are portable local JSON files; optional upload hooks are user-supplied).
 - Supporting Internet Explorer or legacy non-ESM browsers.
 - Automatic source-code patching inside `axtape` itself (`axtape` delivers high-signal structured evidence and deterministic replay; the user's chosen AI coding agent owns edits).
+- Hardcoding company-specific domains, CMS parsers, or proprietary workflows inside `axtape` or its Chrome extension (CMS/framework debug markers such as HTML comments are captured generically).
+- Publishing to the Chrome Web Store during v0.3 (unpacked local loading via `dist/extension/` and `axtape extension-path` is the release gate; Web Store publishing is deferred).
 
 ---
 
 ## 5. Open Questions (`TBD`)
 
 - All v0.1 open questions (`RQ-TBD-1` -> `DC-3`, `RQ-TBD-2` -> `DC-4`) are closed in `docs/DESIGN.md`.
-- v0.2 design decisions are tracked in `docs/DESIGN.md` (`DC-6`–`DC-9`).
+- v0.2 design decisions are tracked and closed in `docs/DESIGN.md` (`DC-6`–`DC-9`).
+- v0.3 Chrome extension and Element Pin decisions are tracked and closed in `docs/DESIGN.md` (`DC-10`–`DC-14`).
 

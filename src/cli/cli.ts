@@ -1,5 +1,15 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import {
+  AXTAPE_BRIDGE_VERSION,
+  AxtapeBridge,
+  DEFAULT_BRIDGE_PORT,
+  isLoopbackAddress,
+  resolveMcpBridge,
+} from '../bridge/index.js';
 import { AxtapeMcpHandler, type JsonRpcRequest } from '../mcp/index.js';
 import { replayTape } from '../repro/index.js';
 import {
@@ -10,7 +20,7 @@ import {
 } from './onboarding.js';
 
 const [, , subcommand, ...rest] = process.argv;
-const CLI_VERSION = '0.2.0';
+const CLI_VERSION = AXTAPE_BRIDGE_VERSION;
 
 interface ParsedArgs {
   positionals: string[];
@@ -89,9 +99,19 @@ const HELP_PAYLOAD = {
       description: 'Detect Vite config & package.json and print or apply the 1-line axtapeVitePlugin() setup.',
     },
     {
+      name: 'bridge',
+      usage: 'axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]',
+      description: 'Start the standalone local axtape WebSocket/HTTP bridge for Chrome extension or QR mobile sessions.',
+    },
+    {
+      name: 'extension-path',
+      usage: 'axtape extension-path [--json]',
+      description: 'Print the absolute path to the packaged unpacked Chrome extension (dist/extension) for chrome://extensions.',
+    },
+    {
       name: 'mcp',
-      usage: 'axtape mcp [--bridge-url http://127.0.0.1:5173]',
-      description: 'Start the stdio MCP server for Claude Code, Codex CLI, Cursor, or Antigravity.',
+      usage: 'axtape mcp [--bridge-url http://127.0.0.1:4848] [--auto-bridge]',
+      description: 'Start the stdio MCP server (auto-reuses or auto-starts local bridge on 127.0.0.1:4848 when --bridge-url is omitted).',
     },
     {
       name: 'repro',
@@ -121,8 +141,14 @@ Commands:
   axtape init [--dry-run] [--remote] [--cwd <dir>] [--json]
       Detect Vite config & package.json and print or apply the 1-line axtapeVitePlugin() setup.
 
-  axtape mcp [--bridge-url http://127.0.0.1:5173]
-      Start the stdio MCP server for Claude Code, Codex CLI, Cursor, or Antigravity.
+  axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]
+      Start the standalone local axtape WebSocket/HTTP bridge for Chrome extension or QR mobile sessions.
+
+  axtape extension-path [--json]
+      Print the absolute path to the packaged unpacked Chrome extension (dist/extension) for chrome://extensions.
+
+  axtape mcp [--bridge-url http://127.0.0.1:4848] [--auto-bridge]
+      Start the stdio MCP server (auto-reuses or auto-starts local bridge on 127.0.0.1:4848 when --bridge-url is omitted).
 
   axtape repro <tape.json> [--url http://127.0.0.1:5173] [--screenshot out.png] [--export-test tests/repro.spec.ts] [--json]
       Deterministically replay an axtape@1 flight tape in Playwright and optionally export a standalone test.
@@ -276,22 +302,184 @@ if (subcommand === 'connect') {
       'Run axtape init --dry-run to inspect the Vite configuration.',
     );
   }
+} else if (subcommand === 'bridge') {
+  let parsed: ParsedArgs;
+  try {
+    parsed = parseCliArgs(
+      rest,
+      new Set(['--port', '--host']),
+      new Set(['--lan', '--json']),
+    );
+  } catch (err) {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      err instanceof Error ? err.message : String(err),
+      'Usage: axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]',
+    );
+  }
+
+  const lan = parsed.booleans.has('--lan');
+  const host = parsed.values['--host'] ?? (lan ? '0.0.0.0' : '127.0.0.1');
+  if (!lan && !isLoopbackAddress(host)) {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      `Refusing to bind non-loopback host "${host}" without --lan.`,
+      'Pass --lan to explicitly opt in to LAN pairing, or use --host 127.0.0.1.',
+    );
+  }
+
+  let port = DEFAULT_BRIDGE_PORT;
+  if (parsed.values['--port'] !== undefined) {
+    const num = Number(parsed.values['--port']);
+    if (!Number.isInteger(num) || num < 0 || num > 65535) {
+      failCli(
+        jsonMode,
+        'INVALID_INPUT',
+        `Invalid --port value "${parsed.values['--port']}". Expected an integer between 0 and 65535.`,
+        'Usage: axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]',
+      );
+    }
+    port = num;
+  }
+
+  const bridge = new AxtapeBridge({ host, port, lan });
+  try {
+    const bound = await bridge.listen(port, host);
+    const pairing = lan ? await bridge.issuePairing({ port: bound.port }) : null;
+    const payload = {
+      ok: true,
+      service: 'axtape-bridge',
+      version: CLI_VERSION,
+      host: bound.host,
+      port: bound.port,
+      baseUrl: bound.baseUrl,
+      healthUrl: `${bound.baseUrl}/__axtape/health`,
+      wsUrl: `${bound.baseUrl.replace(/^http/, 'ws')}/__axtape/ws`,
+      lan,
+      ...(pairing
+        ? {
+            pairing: {
+              url: pairing.url,
+              expiresAt: pairing.expiresAt,
+              lanIp: pairing.lanIp,
+            },
+          }
+        : {}),
+    };
+
+    if (jsonMode) {
+      console.log(JSON.stringify(payload));
+    } else {
+      console.log(`axtape bridge v${CLI_VERSION} listening on ${bound.baseUrl}`);
+      console.log(`  Health: ${payload.healthUrl}`);
+      console.log(`  WS:     ${payload.wsUrl}`);
+      if (pairing) {
+        console.log(`\nLAN QR Pairing (expires ${pairing.expiresAt}):\n  ${pairing.url}\n${pairing.qrAscii}`);
+      }
+      console.log('Press Ctrl+C to stop.');
+    }
+
+    let shuttingDown = false;
+    const shutdown = async () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      await bridge.close().catch(() => {});
+      process.exit(0);
+    };
+    process.on('SIGINT', () => {
+      void shutdown();
+    });
+    process.on('SIGTERM', () => {
+      void shutdown();
+    });
+  } catch (err) {
+    await bridge.close().catch(() => {});
+    failCli(
+      jsonMode,
+      'BRIDGE_START_FAILED',
+      err instanceof Error ? err.message : String(err),
+      'Verify the port is free or pass --port <other-port>.',
+    );
+  }
+} else if (subcommand === 'extension-path') {
+  try {
+    parseCliArgs(rest, new Set([]), new Set(['--json']));
+  } catch (err) {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      err instanceof Error ? err.message : String(err),
+      'Usage: axtape extension-path [--json]',
+    );
+  }
+
+  const cliDir = path.dirname(fileURLToPath(import.meta.url));
+  const extensionPath = path.resolve(cliDir, '..', 'extension');
+  const exists = existsSync(extensionPath);
+  if (jsonMode) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          path: extensionPath,
+          exists,
+          instructions:
+            'Open chrome://extensions, enable Developer mode, click "Load unpacked", and select this directory.',
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(extensionPath);
+  }
+  process.exit(0);
 } else if (subcommand === 'mcp') {
   let parsed: ParsedArgs;
   try {
-    parsed = parseCliArgs(rest, new Set(['--bridge-url']), new Set([]));
+    parsed = parseCliArgs(rest, new Set(['--bridge-url']), new Set(['--auto-bridge']));
   } catch (err) {
     failCli(
       false,
       'INVALID_INPUT',
       err instanceof Error ? err.message : String(err),
-      'Usage: axtape mcp [--bridge-url http://127.0.0.1:5173]',
+      'Usage: axtape mcp [--bridge-url http://127.0.0.1:4848] [--auto-bridge]',
     );
   }
-  const bridgeUrl = parsed.values['--bridge-url'] ?? process.env.AXTAPE_BRIDGE_URL;
-  const handler = new AxtapeMcpHandler({ bridgeUrl });
+  const explicitBridgeUrl = parsed.values['--bridge-url'] ?? process.env.AXTAPE_BRIDGE_URL;
+  const autoBridge = parsed.booleans.has('--auto-bridge');
+
+  let resolvedBridge: Awaited<ReturnType<typeof resolveMcpBridge>>;
+  try {
+    resolvedBridge = await resolveMcpBridge({
+      explicitBridgeUrl,
+      autoBridge,
+    });
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+
+  const handler = new AxtapeMcpHandler({ bridgeUrl: resolvedBridge.bridgeUrl });
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const shutdownController = new AbortController();
+
+  let closing = false;
+  const cleanupBridge = async () => {
+    if (closing) return;
+    closing = true;
+    shutdownController.abort();
+    await resolvedBridge.close().catch(() => {});
+  };
+
+  process.on('SIGINT', () => {
+    void cleanupBridge().then(() => process.exit(0));
+  });
+  process.on('SIGTERM', () => {
+    void cleanupBridge().then(() => process.exit(0));
+  });
 
   // Dispatch JSON-RPC requests without head-of-line blocking `ping` behind long-poll `axtape_wait_for_tape`
   const dispatch = async (req: JsonRpcRequest) => {
@@ -337,7 +525,7 @@ if (subcommand === 'connect') {
   });
 
   rl.on('close', () => {
-    shutdownController.abort();
+    void cleanupBridge();
   });
 } else if (subcommand === 'repro') {
   let parsed: ParsedArgs;

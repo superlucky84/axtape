@@ -5,6 +5,8 @@ import type {
   AxTapeSource,
   AxTapeV1,
   LayoutAnomaly,
+  PinnedScrollSample,
+  PinnedTargetContext,
 } from './schema.js';
 import {
   RingBuffer,
@@ -15,15 +17,28 @@ import {
   redactUrl,
 } from './ring-buffer.js';
 import { buildSemanticTarget, isAxtapeInternalElement } from './selector.js';
-import { checkElementOcclusion, layoutAudit } from './probes.js';
+import {
+  appendPinnedScrollSample,
+  capturePinnedTarget,
+  checkElementOcclusion,
+  inspectElementStyles,
+  layoutAudit,
+  samplePinnedElementState,
+  shouldRecordScrollSample,
+} from './probes.js';
 
 export interface LiveObserverOptions {
   source?: AxTapeSource;
   maxEvents?: number;
   /** Emit HANGING_REQUEST when a fetch remains unsettled past this threshold in ms (default: 10000; <= 0 disables). */
   hangingRequestMs?: number;
+  /** Debounce window in ms for passive scroll timeline events (default: 200). */
+  scrollDebounceMs?: number;
+  /** Max keyframes retained in pinnedTarget.scrollTrace (default: 20). */
+  maxPinScrollSamples?: number;
   adapters?: AxTapeAdapter[];
   onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
+  onPinTraceUpdate?: (sampleCount: number) => void;
 }
 
 export class LiveObserver {
@@ -31,20 +46,37 @@ export class LiveObserver {
   private readonly runtimeAnomalies: RingBuffer<LayoutAnomaly>;
   private readonly source: AxTapeSource;
   private readonly hangingRequestMs: number;
+  private readonly scrollDebounceMs: number;
+  private readonly maxPinScrollSamples: number;
   private readonly adapters: AxTapeAdapter[];
   private readonly onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
+  private readonly onPinTraceUpdate?: (sampleCount: number) => void;
   private readonly startTime = Date.now();
   private started = false;
   private cleanups: Array<() => void> = [];
   private readonly pendingFetchTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly pendingScrollTimers = new Map<Element, ReturnType<typeof setTimeout>>();
+  private readonly pendingScrollFlushes = new Map<Element, () => void>();
+  private readonly lastScrollTopByEl = new WeakMap<Element, number>();
+  private lastViewportSig: string | null = null;
+
+  private pinnedTarget: PinnedTargetContext | null = null;
+  private pinnedEl: Element | null = null;
+  private pinnedDoc: Document | null = null;
+  private pinnedWin: Window | null = null;
+  private pinnedScrollTrace: PinnedScrollSample[] = [];
+  private pinWatcherCleanups: Array<() => void> = [];
 
   constructor(options: LiveObserverOptions = {}) {
     this.source = options.source ?? 'dev-live';
     this.hangingRequestMs = options.hangingRequestMs ?? 10_000;
+    this.scrollDebounceMs = options.scrollDebounceMs ?? 200;
+    this.maxPinScrollSamples = options.maxPinScrollSamples ?? 20;
     this.events = new RingBuffer<AxTapeEvent>(options.maxEvents ?? 80);
     this.runtimeAnomalies = new RingBuffer<LayoutAnomaly>(20);
     this.adapters = options.adapters ?? [];
     this.onAnomaly = options.onAnomaly;
+    this.onPinTraceUpdate = options.onPinTraceUpdate;
   }
 
   private nowOffset(): number {
@@ -171,19 +203,82 @@ export class LiveObserver {
           });
         }
       }
+      const visualHeight = Math.round(vv.height);
+      const sig = `${visualHeight}|${keyboardInsetPx}|${focusedOccluded}`;
+      if (sig === this.lastViewportSig) {
+        return;
+      }
+      this.lastViewportSig = sig;
       this.events.push({
         t: this.nowOffset(),
         kind: 'viewport',
-        visualHeight: Math.round(vv.height),
+        visualHeight,
         keyboardInsetPx,
         focusedOccluded,
       });
     };
 
+    const recordScrollFor = (targetEl: Element) => {
+      if (isAxtapeInternalElement(targetEl)) return;
+      const isRootScroller =
+        targetEl === doc.documentElement ||
+        targetEl === doc.body ||
+        targetEl === doc.scrollingElement;
+      const scrollTop = Math.round(
+        isRootScroller && typeof win.scrollY === 'number' ? win.scrollY : (targetEl.scrollTop ?? 0),
+      );
+      const scrollHeight = Math.round(targetEl.scrollHeight ?? 0);
+      const prev = this.lastScrollTopByEl.get(targetEl);
+      if (prev !== undefined && Math.abs(scrollTop - prev) < 4) {
+        return;
+      }
+      this.lastScrollTopByEl.set(targetEl, scrollTop);
+      this.events.push({
+        t: this.nowOffset(),
+        kind: 'scroll',
+        container: buildSemanticTarget(targetEl),
+        scrollTop,
+        scrollHeight,
+      });
+    };
+
+    const scheduleScrollRecord = (rawTarget: EventTarget | null) => {
+      let targetEl: Element | null = null;
+      if (!rawTarget || rawTarget === win || rawTarget === doc || rawTarget === doc.body) {
+        targetEl = (doc.scrollingElement as Element | null) ?? doc.documentElement;
+      } else if (typeof (rawTarget as Element).tagName === 'string') {
+        targetEl = rawTarget as Element;
+      }
+      if (!targetEl || isAxtapeInternalElement(targetEl)) return;
+
+      const existing = this.pendingScrollTimers.get(targetEl);
+      if (existing) clearTimeout(existing);
+
+      const elRef = targetEl;
+      const flush = () => {
+        const timer = this.pendingScrollTimers.get(elRef);
+        if (timer) clearTimeout(timer);
+        this.pendingScrollTimers.delete(elRef);
+        this.pendingScrollFlushes.delete(elRef);
+        recordScrollFor(elRef);
+      };
+      this.pendingScrollFlushes.set(elRef, flush);
+      if (this.scrollDebounceMs <= 0) {
+        flush();
+      } else {
+        this.pendingScrollTimers.set(elRef, setTimeout(flush, this.scrollDebounceMs));
+      }
+    };
+
+    const handleDocScroll = (event: Event) => scheduleScrollRecord(event.target);
+    const handleWinScroll = () => scheduleScrollRecord(win);
+
     doc.addEventListener('click', handleClick, true);
     doc.addEventListener('pointerdown', handlePointerDown, true);
     doc.addEventListener('input', handleInput, true);
     doc.addEventListener('focusin', handleVisualViewport, true);
+    doc.addEventListener('scroll', handleDocScroll, { capture: true, passive: true });
+    win.addEventListener('scroll', handleWinScroll, { passive: true });
     win.addEventListener('error', handleError);
     win.addEventListener('unhandledrejection', handleRejection);
     win.addEventListener('popstate', handlePopstate);
@@ -266,6 +361,8 @@ export class LiveObserver {
       () => doc.removeEventListener('pointerdown', handlePointerDown, true),
       () => doc.removeEventListener('input', handleInput, true),
       () => doc.removeEventListener('focusin', handleVisualViewport, true),
+      () => doc.removeEventListener('scroll', handleDocScroll, true),
+      () => win.removeEventListener('scroll', handleWinScroll),
       () => win.removeEventListener('error', handleError),
       () => win.removeEventListener('unhandledrejection', handleRejection),
       () => win.removeEventListener('popstate', handlePopstate),
@@ -297,7 +394,137 @@ export class LiveObserver {
     return { settled: true, adapters: names };
   }
 
+  private flushPendingScrolls(): void {
+    for (const flush of Array.from(this.pendingScrollFlushes.values())) {
+      flush();
+    }
+  }
+
+  private stopPinWatcher(): void {
+    for (const fn of this.pinWatcherCleanups) fn();
+    this.pinWatcherCleanups = [];
+  }
+
+  private capturePinKeyframe(forceOnScrollMove = false): void {
+    if (!this.pinnedEl || !this.pinnedDoc || !this.pinnedWin || !this.pinnedTarget) return;
+    if ((this.pinnedEl as { isConnected?: boolean }).isConnected === false) return;
+    const sample = samplePinnedElementState(
+      this.pinnedEl,
+      this.pinnedDoc,
+      this.pinnedWin,
+      this.nowOffset(),
+    );
+    const prev = this.pinnedScrollTrace[this.pinnedScrollTrace.length - 1];
+    const scrollMoved =
+      forceOnScrollMove &&
+      Boolean(
+        prev &&
+          (Math.abs(prev.scrollY - sample.scrollY) >= 4 ||
+            (prev.containerScrollTop !== undefined &&
+              sample.containerScrollTop !== undefined &&
+              Math.abs(prev.containerScrollTop - sample.containerScrollTop) >= 4)),
+      );
+    if (!shouldRecordScrollSample(prev, sample) && !scrollMoved) return;
+    this.pinnedScrollTrace = appendPinnedScrollSample(
+      this.pinnedScrollTrace,
+      sample,
+      this.maxPinScrollSamples,
+    );
+    this.pinnedTarget = {
+      ...this.pinnedTarget,
+      scrollTrace: this.pinnedScrollTrace.slice(),
+    };
+    this.onPinTraceUpdate?.(this.pinnedScrollTrace.length);
+  }
+
+  pinElement(
+    el: Element | null,
+    doc?: Document,
+    win?: Window,
+  ): PinnedTargetContext | null {
+    this.stopPinWatcher();
+    if (!el) {
+      this.pinnedEl = null;
+      this.pinnedDoc = null;
+      this.pinnedWin = null;
+      this.pinnedScrollTrace = [];
+      this.pinnedTarget = null;
+      this.onPinTraceUpdate?.(0);
+      return null;
+    }
+
+    const resolvedDoc = doc ?? document;
+    const resolvedWin = win ?? window;
+    const base = capturePinnedTarget(el, resolvedDoc, resolvedWin);
+    const initialSample = samplePinnedElementState(el, resolvedDoc, resolvedWin, this.nowOffset());
+    this.pinnedEl = el;
+    this.pinnedDoc = resolvedDoc;
+    this.pinnedWin = resolvedWin;
+    this.pinnedScrollTrace = [initialSample];
+    this.pinnedTarget = {
+      ...base,
+      scrollTrace: this.pinnedScrollTrace.slice(),
+    };
+    this.onPinTraceUpdate?.(1);
+
+    let rafPending = false;
+    let rafId: number | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleSample = () => {
+      if (rafPending) return;
+      rafPending = true;
+      const run = () => {
+        rafPending = false;
+        rafId = null;
+        fallbackTimer = null;
+        this.capturePinKeyframe(false);
+      };
+      if (typeof resolvedWin.requestAnimationFrame === 'function') {
+        rafId = resolvedWin.requestAnimationFrame(run);
+      } else {
+        fallbackTimer = setTimeout(run, 16);
+      }
+    };
+
+    const onScroll = () => scheduleSample();
+    resolvedDoc.addEventListener?.('scroll', onScroll, { capture: true, passive: true });
+    resolvedWin.addEventListener?.('scroll', onScroll, { passive: true });
+
+    let mutObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      try {
+        mutObserver = new MutationObserver(() => scheduleSample());
+        mutObserver.observe(el, { attributes: true, attributeFilter: ['class', 'style'] });
+        if (el.parentElement) {
+          mutObserver.observe(el.parentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+        }
+      } catch {
+        mutObserver = null;
+      }
+    }
+
+    this.pinWatcherCleanups.push(
+      () => resolvedDoc.removeEventListener?.('scroll', onScroll, true),
+      () => resolvedWin.removeEventListener?.('scroll', onScroll),
+      () => {
+        if (rafId !== null && typeof resolvedWin.cancelAnimationFrame === 'function') {
+          resolvedWin.cancelAnimationFrame(rafId);
+        }
+        if (fallbackTimer !== null) {
+          clearTimeout(fallbackTimer);
+        }
+      },
+      () => mutObserver?.disconnect(),
+    );
+
+    return this.pinnedTarget;
+  }
+
   stop(): void {
+    this.stopPinWatcher();
+    for (const timer of this.pendingScrollTimers.values()) clearTimeout(timer);
+    this.pendingScrollTimers.clear();
+    this.pendingScrollFlushes.clear();
     for (const timer of this.pendingFetchTimers) clearTimeout(timer);
     this.pendingFetchTimers.clear();
     for (const fn of this.cleanups) fn();
@@ -334,15 +561,59 @@ export class LiveObserver {
     };
   }
 
-  exportTape(note?: string, win: Window = window, doc: Document = document): AxTapeV1 {
+  setPinnedTarget(pinned: PinnedTargetContext | null): void {
+    this.stopPinWatcher();
+    this.pinnedEl = null;
+    this.pinnedDoc = null;
+    this.pinnedWin = null;
+    this.pinnedScrollTrace = pinned?.scrollTrace ? pinned.scrollTrace.slice() : [];
+    this.pinnedTarget = pinned;
+  }
+
+  getPinnedTarget(): PinnedTargetContext | null {
+    return this.pinnedTarget;
+  }
+
+  exportTape(
+    note?: string,
+    win: Window = window,
+    doc: Document = document,
+    pinnedTarget?: PinnedTargetContext | null,
+  ): AxTapeV1 {
+    this.flushPendingScrolls();
+
+    let resolvedPinned = pinnedTarget !== undefined ? pinnedTarget : this.pinnedTarget;
+    if (pinnedTarget === undefined && this.pinnedTarget && this.pinnedEl) {
+      this.capturePinKeyframe(true);
+      if ((this.pinnedEl as { isConnected?: boolean }).isConnected !== false) {
+        const refreshedTarget = buildSemanticTarget(this.pinnedEl);
+        const refreshedStyles = inspectElementStyles(
+          this.pinnedEl,
+          refreshedTarget.selector,
+          this.pinnedWin ?? win,
+        );
+        this.pinnedTarget = {
+          ...this.pinnedTarget,
+          target: refreshedTarget,
+          styles: refreshedStyles,
+          ...(this.pinnedScrollTrace.length > 0
+            ? { scrollTrace: this.pinnedScrollTrace.slice() }
+            : {}),
+        };
+      }
+      resolvedPinned = this.pinnedTarget;
+    }
+
     const audit = layoutAudit(doc, win);
     const seen = new Set<string>();
     const mergedAnomalies: LayoutAnomaly[] = [];
     for (const an of [...audit.anomalies, ...this.runtimeAnomalies.toArray()]) {
       const hasLocator = Boolean(an.target?.selector || an.blocker?.selector);
+      const normalizedDetail =
+        an.code === 'HTTP_ERROR' ? an.detail.replace(/\s*\(\d+ms\)\.?$/, '') : an.detail;
       const key = hasLocator
         ? `${an.code}|${an.target?.selector ?? ''}|${an.blocker?.selector ?? ''}`
-        : `${an.code}|${an.detail}`;
+        : `${an.code}|${normalizedDetail}`;
       if (seen.has(key)) continue;
       seen.add(key);
       mergedAnomalies.push(an);
@@ -368,6 +639,7 @@ export class LiveObserver {
       env: this.snapshotEnv(win),
       events: this.events.toArray(),
       anomalies: mergedAnomalies,
+      ...(resolvedPinned ? { pinnedTarget: resolvedPinned } : {}),
       ...(adapterTraces ? { adapterTraces } : {}),
     };
   }

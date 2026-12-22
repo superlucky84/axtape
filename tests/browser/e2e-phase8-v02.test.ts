@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -58,7 +58,7 @@ describe('Phase 10 E2E: v0.2 hands-free wait_for_tape, HANGING_REQUEST in Chrome
   const openResHandlers: Array<() => void> = [];
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-v02-e2e-'));
+    tmpDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'axtape-v02-e2e-')));
     await writeFile(path.join(tmpDir, 'index.html'), V02_HTML, 'utf8');
     await writeFile(path.join(tmpDir, 'main.js'), V02_JS, 'utf8');
 
@@ -169,7 +169,7 @@ describe('Phase 10 E2E: v0.2 hands-free wait_for_tape, HANGING_REQUEST in Chrome
   });
 
   it('applies axtape init cleanly to a Vite project and confirms 0 B dev runtime in production build', async () => {
-    const appDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-init-e2e-'));
+    const appDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'axtape-init-e2e-')));
     try {
       await writeFile(
         path.join(appDir, 'package.json'),

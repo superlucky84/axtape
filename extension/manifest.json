@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "axtape — Live AI Pair-Debugger",
+  "version": "0.3.0",
+  "description": "Zero-install live pair-debugger, CSS X-ray & Element Pin sensor for local AI coding agents (Claude Code, Codex, Cursor, Antigravity).",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "axtape — Attach & Pin",
+    "default_popup": "popup.html"
+  }
+}

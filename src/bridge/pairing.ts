@@ -78,13 +78,32 @@ export function isLoopbackAddress(addr: string | undefined): boolean {
   );
 }
 
+export function isChromeExtensionOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'chrome-extension:') return false;
+    if (!/^[a-z]{32}$/.test(parsed.hostname)) return false;
+    return origin === `chrome-extension://${parsed.hostname}`;
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedOrigin(
   origin: string | undefined,
   allowedHosts: Set<string>,
+  options: { fromLoopback?: boolean } = {},
 ): boolean {
   if (!origin) return true; // non-browser clients (CLI/tests) may omit Origin
+  if (isChromeExtensionOrigin(origin)) {
+    return Boolean(options.fromLoopback);
+  }
   try {
     const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
     const host = parsed.hostname.toLowerCase();
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
       return true;

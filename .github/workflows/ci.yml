@@ -18,5 +18,6 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install chromium --with-deps
       - run: pnpm run test
       - run: npm pack --dry-run

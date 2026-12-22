@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -120,7 +120,7 @@ describe('Phase 1 E2E: Vite dev bridge + real Chrome + MCP tools + 0B prod build
   let mcp: AxtapeMcpHandler;
 
   beforeAll(async () => {
-    tmpDir = await mkdtemp(path.join(os.tmpdir(), 'axtape-phase1-'));
+    tmpDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'axtape-phase1-')));
     tapesDir = path.join(tmpDir, '.axtape', 'tapes');
     await writeFile(path.join(tmpDir, 'index.html'), FIXTURE_HTML, 'utf8');
     await writeFile(path.join(tmpDir, 'main.js'), FIXTURE_JS, 'utf8');

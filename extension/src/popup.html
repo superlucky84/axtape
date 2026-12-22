@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>axtape</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="header">
+        <div class="brand">
+          <span class="dot" id="bridge-dot"></span>
+          <strong>axtape</strong>
+        </div>
+        <span class="status-pill" id="bridge-status">Checking…</span>
+      </header>
+
+      <section class="card">
+        <div class="label">Current Tab</div>
+        <div class="origin" id="tab-origin">Loading…</div>
+        <button id="attach-btn" class="primary" type="button" disabled>Attach this tab</button>
+      </section>
+
+      <section class="card">
+        <label class="toggle-row" for="auto-attach">
+          <div>
+            <div class="toggle-title">Auto-attach on reload</div>
+            <div class="toggle-sub" id="auto-attach-origin">Inject at document_start for this origin</div>
+          </div>
+          <input id="auto-attach" type="checkbox" disabled />
+        </label>
+      </section>
+
+      <section class="card">
+        <div class="label">Local Bridge (Loopback Only)</div>
+        <div class="port-row">
+          <span class="port-prefix">127.0.0.1 :</span>
+          <input id="bridge-port" type="number" min="1" max="65535" value="4848" />
+          <button id="save-port" class="secondary" type="button">Save</button>
+        </div>
+        <div class="hint">Auto-started by <code>axtape mcp</code> or run <code>axtape bridge</code>.</div>
+      </section>
+
+      <div class="error" id="error-box" hidden></div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -168,7 +168,7 @@ export class AxtapeMcpHandler {
         code: 'BRIDGE_UNREACHABLE',
         message: `Could not reach axtape bridge at ${this.bridgeUrl}: ${String(err)}`,
         suggested_action:
-          'Start your Vite dev server with axtape/vite enabled (or set AXTAPE_BRIDGE_URL to the running dev server URL).',
+          'Start `axtape bridge` or your Vite dev server with axtape/vite enabled (or set AXTAPE_BRIDGE_URL to the running bridge URL).',
       };
       return { ok: false, data: { error: structured } };
     }
@@ -327,7 +327,7 @@ export class AxtapeMcpHandler {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'axtape-mcp', version: '0.2.0' },
+          serverInfo: { name: 'axtape-mcp', version: '0.3.0' },
         },
       };
     }

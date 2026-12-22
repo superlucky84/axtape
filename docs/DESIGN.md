@@ -48,7 +48,8 @@ export interface AxTapeV1 {
   schema: 'axtape@1';
   id: string;
   createdAt: string; // ISO-8601
-  source: 'dev-live' | 'dev-remote-qr' | 'prod-recorder';
+  source: 'dev-live' | 'dev-remote-qr' | 'dev-extension' | 'prod-recorder';
+  note?: string; // optional 1-line redacted human note
   env: {
     url: string; // origin + pathname (query redacted by default)
     userAgentFamily: string; // coarse UA family, e.g., "iOS Safari 18"
@@ -64,6 +65,7 @@ export interface AxTapeV1 {
   };
   events: AxTapeEvent[]; // bounded ring buffer (default max 80 events)
   anomalies: LayoutAnomaly[]; // occlusion, overflow, clipped CTA, console/net failures
+  pinnedTarget?: PinnedTargetContext; // optional Element Pin context (dev-only)
   adapterTraces?: Record<string, unknown>; // Tier-2 optional enrichment
 }
 
@@ -250,6 +252,26 @@ export interface AxTapeAdapter {
   - *Decision*: Track pending `fetch` timers with configurable `hangingRequestMs` (default `10_000`, `<= 0` disables; also configurable via `axtapeVitePlugin({ hangingRequestMs })`). When a `fetch` remains unsettled past `hangingRequestMs`, emit `HANGING_REQUEST` with method + pathname only (query params redacted, zero request bodies/auth headers), clear timers on settle and `stop()`, and preserve distinct detail-keyed runtime anomalies in `LiveObserver.exportTape()`.
   - *Rationale*: Surfaces silent pending-request failures identically in dev and production without leaking secrets or exceeding the `2.5 KB` Brotli recorder budget.
   - *Validation*: Phase 8, Phase 9 redaction/size-gate tests, and Phase 10 real Chrome E2E (`M-9`).
+- [x] **DC-10 (Confirmed): Standalone `axtape bridge` CLI (`127.0.0.1:4848`) + automatic start/reuse inside `axtape mcp`.**
+  - *Decision*: Add `axtape bridge [--port 4848] [--lan] [--json]` and loopback-only `GET /__axtape/health` returning `{ ok: true, service: 'axtape-bridge', version, port, sessions }`. When `axtape mcp` starts without an explicit `--bridge-url` / `AXTAPE_BRIDGE_URL`, it probes `http://127.0.0.1:4848/__axtape/health` (reuse existing standalone bridge) → then `http://127.0.0.1:5173/__axtape/sessions` (reuse running Vite plugin bridge) → otherwise auto-starts an embedded loopback `AxtapeBridge` on `127.0.0.1:4848` (falling back cleanly to reuse on `EADDRINUSE` if another agent starts it concurrently). Explicit `--bridge-url` / `AXTAPE_BRIDGE_URL` keeps exact v0.2 behavior (with opt-in `--auto-bridge` if desired).
+  - *Rationale*: Users working on Chrome extension sessions never need an extra terminal to keep a bridge running, while existing Vite `:5173` setups and tests continue working with zero breakage.
+  - *Validation*: Phase 11 unit/concurrency tests, Phase 13 hardening, and Phase 14 E2E (`M-11`).
+- [x] **DC-11 (Confirmed): Two-tier MV3 Chrome extension attachment (`activeTab` default + opt-in per-origin `document_start` auto-attach).**
+  - *Decision*: Declare minimal install-time permissions (`activeTab`, `scripting`, `storage`) and `optional_host_permissions: ["http://*/*", "https://*/*"]`. Clicking **Attach this tab** injects once into the current tab via `activeTab`. Toggling **Auto-attach on `<origin>`** requests `chrome.permissions.request({ origins: ["<origin>/*"] })` synchronously from the click handler and registers dynamic `MAIN` + `ISOLATED` content scripts with `runAt: "document_start"` via `chrome.scripting.registerContentScripts`. Revoking host permission removes the corresponding registered scripts.
+  - *Rationale*: Zero scary all-sites permission prompts at install, yet full `document_start` capture of startup/hydration/module-init errors across reloads on opted-in dev origins (e.g., `https://local-www.joongang.co.kr`, `https://stg-www.joongang.co.kr`, `http://localhost:*`).
+  - *Validation*: Phase 12 unit tests, Phase 13 permission/revocation hardening, and Phase 14 real Chrome reload E2E (`M-12`).
+- [x] **DC-12 (Confirmed): Interactive Element Picker (`Pick`) + `pinnedTarget` in `axtape@1` with redacted HTML comments and resource URLs.**
+  - *Decision*: Extend `AxTapeV1` with optional `pinnedTarget?: PinnedTargetContext` and `AxTapeSource` with `'dev-extension'`. Add a `Pick` button to `<axtape-pill>` that enters hover-highlight selection (ignoring `[data-axtape-internal="true"]`, `Esc` to cancel) and captures `target`, `inspectStyles`, up to 8 nearest preceding/enclosing redacted `<!-- ... -->` HTML comments (walking up to 6 ancestors, each `<= 200` chars), and redacted loaded script/stylesheet resource URLs (`performance.getEntriesByType('resource')`, preserving `localhost`/`127.0.0.1` origins so redirected local assets are visible while stripping query values). Provide both **Send to Agent** (with optional 1-line note) and **Copy Pin** (compact 5-line Markdown/text summary for chat). Keep `src/recorder/index.ts` completely untouched so production `recorder.min.js` stays strictly `<= 2.5 KB` Brotli.
+  - *Rationale*: Solves human-AI ambiguity ("which exact element/template/local script am I talking about?") generically across React, RR7, Vue, Svelte, Lithent, and HTML-comment-annotated CMS pages without hardcoding any CMS/company logic into `axtape`.
+  - *Validation*: Phase 11 core/redaction unit tests, Phase 13 adversarial comment/URL redaction hardening, and Phase 14 Chrome E2E (`M-13`).
+- [x] **DC-13 (Confirmed): Monorepo `extension/` source built into `dist/extension/`, packaged inside `@axtape/core` with `axtape extension-path`.**
+  - *Decision*: Keep extension sources in `extension/` at the repository root (consistent with `DC-3` single publishable `@axtape/core` package), bundle them during `pnpm run build` into `dist/extension/` (reusing `dist/core/client-bundle.js`), include `dist/extension` in `package.json` `files`, and expose `axtape extension-path [--json]` printing the resolved absolute path to `dist/extension`.
+  - *Rationale*: Guarantees single-source-of-truth protocol/probe parity with `@axtape/core`, zero multi-package version skew, and effortless one-command discovery for `chrome://extensions` Load Unpacked.
+  - *Validation*: `pnpm run build`, `npm pack --dry-run`, `axtape extension-path --json`, and Phase 14 Chrome extension E2E (`M-11`).
+- [x] **DC-14 (Confirmed): Debounced scroll timeline (`kind: 'scroll'`) + pinned-element keyframe tracking (`pinnedTarget.scrollTrace`).**
+  - *Decision*: In `LiveObserver` (dev-only; production `src/recorder/index.ts` remains untouched), deduplicate unchanged `viewport` snapshots, record debounced (`200ms`) `kind: 'scroll'` events for window/element scroll containers when `scrollTop` shifts by `>= 4px`, and when an element is pinned via `Pick`, passively observe rAF-throttled scroll and `class`/`style` attribute mutations to record up to **20** compressed keyframes (`scrollTrace`: `t`, `scrollY`, optional `containerScrollTop`, `rect`, `position`, redacted `className`, optional `occludedBy`). Flush pending scroll/pin keyframes on `exportTape()` and clean up watchers on unpin/`stop()`.
+  - *Rationale*: Captures sticky/fixed transitions, class toggles (e.g., `.is-sticky`), position jumps, and scroll-induced occlusion in ~150–250 tokens without flooding the 80-event ring buffer or bloating production recorder size.
+  - *Validation*: Phase 15 unit tests and real Chrome sticky/scroll E2E (`M-14`).
 
 ---
 
@@ -263,5 +285,102 @@ export interface AxTapeAdapter {
 
 ### 8.2 Agent Self-Discovery & CLI `--json`
 - Root `llms.txt` and `skills/axtape/SKILL.md` are shipped in `@axtape/core` (`package.json` `"files"`).
-- `axtape connect`, `axtape init`, `axtape repro`, and `axtape help` all support `--json`, returning deterministic JSON on both success and failure (exit code `0` on success, non-zero on error).
+- `axtape connect`, `axtape init`, `axtape repro`, `axtape bridge`, `axtape extension-path`, and `axtape help` all support `--json`, returning deterministic JSON on both success and failure (exit code `0` on success, non-zero on error).
+
+---
+
+## 9. v0.3 Zero-Install Chrome Extension & Element Pin Contracts
+
+### 9.1 Relay Transport Architecture (CSP & HTTPS Mixed-Content Bypass)
+
+```mermaid
+flowchart LR
+  subgraph Tab["Any Chrome Tab (HTTPS / Strict CSP / RR7 SSR / MPA)"]
+    MAIN["MAIN World\n(client-bundle.js + LiveObserver + <axtape-pill>)"]
+    ISO["ISOLATED World\n(content-relay.js)"]
+    MAIN <-- "window.postMessage\n(per-tab random channel nonce)" --> ISO
+  end
+
+  subgraph Ext["Chrome Extension MV3"]
+    BG["background.js Service Worker\n(1:1 tabId <-> WebSocket + heartbeat)"]
+    POP["popup.html / popup.js\n(Attach / Auto-attach per origin / Bridge URL)"]
+    ISO <-- "chrome.runtime.Port" --> BG
+    POP <--> BG
+  end
+
+  subgraph Local["Local Machine (127.0.0.1:4848)"]
+    BR["AxtapeBridge\n(axtape bridge or auto-started by axtape mcp)"]
+    MCP["axtape mcp (stdio)"]
+    BG <-- "ws://127.0.0.1:4848/__axtape/ws\n(Origin: chrome-extension://...)" --> BR
+    BR <--> MCP
+  end
+```
+
+- **Pluggable Client Transport (`src/core/client-entry.ts`)**:
+  - `window.__AXTAPE_CONFIG__.transport`: `'ws'` (default, Vite/QR) or `'extension'` (uses `window.postMessage` with a shared channel tag/nonce validated against `event.source === window`).
+  - Reuses 100% of `LiveObserver`, `layoutAudit`, `scrollMap`, `inspectStyles`, `actAndTrace`, and `<axtape-pill>` with zero duplicated probe logic.
+- **Bridge Security for Extensions (`src/bridge/index.ts`, `src/bridge/pairing.ts`)**:
+  - `handleUpgrade` allows `Origin: chrome-extension://<32-char-id>` **only** when `isLoopbackAddress(req.socket.remoteAddress)` is `true` and the origin scheme is `chrome-extension:`.
+  - Non-loopback requests with `chrome-extension://` are rejected with HTTP `403`.
+  - Untrusted web origins (`https://evil.example`) remain rejected with HTTP `403`.
+- **Service Worker Lifecycle & Reconnect**:
+  - Each attached tab holds an open `chrome.runtime.Port` (`axtape-tab`) with a 20-second keep-alive ping to prevent MV3 service worker suspension while actively attached.
+  - If the local bridge restarts, `background.js` reconnects with bounded exponential backoff (`1s` → `15s`) and re-sends `hello` once open.
+  - Closing or detaching the tab closes its WebSocket cleanly so `AxtapeBridge` immediately removes the session.
+
+### 9.2 Bridge Health & Auto-Start Contract (`DC-10`)
+- **`GET /__axtape/health`** (loopback-only; `403` for non-loopback):
+  - Returns `200 { ok: true, service: 'axtape-bridge', version: string, port: number, sessions: number }`.
+- **`axtape bridge` CLI**:
+  - Flags: `--port <n>` (default `4848`), `--host <ip>` (default `127.0.0.1`), `--lan` (opt-in LAN QR pairing), `--json` (prints startup metadata JSON once bound).
+- **`axtape mcp` Auto-Bridge Resolution**:
+  1. If `--bridge-url` or `AXTAPE_BRIDGE_URL` is explicitly provided: connect directly to that URL (unless `--auto-bridge` is also passed on a loopback URL).
+  2. If omitted:
+     - Probe `http://127.0.0.1:4848/__axtape/health` (timeout `400ms`) → reuse if `service === 'axtape-bridge'`.
+     - Else probe `http://127.0.0.1:5173/__axtape/sessions` (timeout `400ms`) → reuse running Vite middleware bridge if JSON array returns.
+     - Else start an in-process loopback `AxtapeBridge` on `127.0.0.1:4848`; if `EADDRINUSE`, re-probe `http://127.0.0.1:4848/__axtape/health` once and reuse if it is an `axtape-bridge`, or report a structured port-conflict hint.
+  - Cleanly close an auto-started embedded bridge when `stdin` closes or on `SIGINT`/`SIGTERM`.
+
+### 9.3 `PinnedTargetContext` & Element Picker Contract (`DC-12`)
+
+```ts
+export interface PinnedScrollSample {
+  t: number;
+  scrollY: number;
+  containerScrollTop?: number;
+  rect: [number, number, number, number];
+  position: string;
+  className?: string;
+  occludedBy?: string;
+}
+
+export interface PinnedTargetContext {
+  target: SemanticTarget;
+  styles: InspectStylesResult;
+  htmlComments?: string[];
+  resources?: {
+    scripts: string[];
+    stylesheets: string[];
+  };
+  scrollTrace?: PinnedScrollSample[];
+}
+```
+
+- **HTML Comment Extraction (Generic, Framework/CMS-Agnostic)**:
+  - Given a picked `Element`, walk previous sibling nodes and enclosing parent elements (up to depth 6), collecting up to **8** nearest `Node.COMMENT_NODE` texts (deduplicated, whitespace-collapsed, truncated to `<= 200` chars each, and scrubbed with `redactString`).
+  - Automatically surfaces template/SSR/CMS debug markers (e.g., `<!-- START {nodeName=tems:tp, id=750, ...} -->`, Vue/Astro/Rails/WordPress debug comments) without any proprietary parser.
+- **Resource Summary**:
+  - Reads `performance.getEntriesByType('resource')` (fallback: `<script src>` / `<link rel="stylesheet" href>`), keeping `origin + pathname` (redacting query values via existing URL redactor) so local redirected origins (e.g., `http://localhost:8082/js/common.js`) are immediately distinguishable from CDN assets; capped at 20 scripts + 15 stylesheets.
+- **Clipboard Pin Format (`Copy Pin`)**:
+  - Produces a concise, paste-ready Markdown block (target selector, URL, optional 1-line note, nearest HTML comment(s), and `axtape` session hint) so users can paste an unambiguous pointer + intent directly into any AI chat without dumping raw DOM.
+
+### 9.4 Extension File Layout (`DC-13`)
+- Source: `extension/`
+  - `extension/manifest.json` (MV3, version synced with `@axtape/core`)
+  - `extension/src/background.ts` (tab ↔ WebSocket manager, dynamic content script registration, permission revocation listener, popup RPC)
+  - `extension/src/content-relay.ts` (`ISOLATED` world relay between `MAIN` world `client-bundle.js` and `background.ts`)
+  - `extension/src/main-bootstrap.ts` (`MAIN` world bootstrap configuring `window.__AXTAPE_CONFIG__ = { transport: 'extension', channelId }` before invoking `client-bundle.js`)
+  - `extension/src/popup.html`, `extension/src/popup.ts`, `extension/src/popup.css` (bridge status, attach/detach current tab, per-origin `Auto-attach` toggle, bridge port setting)
+  - `extension/src/auto-attach.ts` (pure helper functions for origin normalization, script ID derivation, and reconciliation — unit-testable without Chrome)
+- Build output: `dist/extension/` (self-contained unpacked Chrome extension ready for `chrome://extensions` Load Unpacked and `playwright-core` E2E tests).
 

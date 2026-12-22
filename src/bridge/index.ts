@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import {
   PairingTokenManager,
   detectLanIp,
   isAllowedOrigin,
+  isChromeExtensionOrigin,
   isLoopbackAddress,
   renderQrAscii,
   type PairingInfo,
@@ -24,11 +26,42 @@ export {
   PairingTokenManager,
   detectLanIp,
   isAllowedOrigin,
+  isChromeExtensionOrigin,
   isLoopbackAddress,
   renderQrAscii,
   type PairingInfo,
   type PairingTokenRecord,
 } from './pairing.js';
+
+export {
+  DEFAULT_BRIDGE_PORT,
+  DEFAULT_VITE_URL,
+  resolveMcpBridge,
+  type ResolvedMcpBridge,
+  type ResolveMcpBridgeOptions,
+} from './auto-bridge.js';
+
+function loadPackageVersion(): string {
+  try {
+    const raw = readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    if (typeof parsed.version === 'string' && parsed.version.length > 0) {
+      return parsed.version;
+    }
+  } catch {
+    // fallback
+  }
+  return '0.2.0';
+}
+
+const VALID_TAPE_SOURCES = new Set<AxTapeSource>([
+  'dev-live',
+  'dev-remote-qr',
+  'dev-extension',
+  'prod-recorder',
+]);
+
+export const AXTAPE_BRIDGE_VERSION = loadPackageVersion();
 
 interface ConnectedSession {
   info: SessionInfo;
@@ -133,6 +166,12 @@ export class AxtapeBridge {
   private handleWsConnection(ws: WebSocket, req: http.IncomingMessage): void {
     const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
     const hasToken = Boolean(reqUrl.searchParams.get('token'));
+    const fromExtension = isChromeExtensionOrigin(req.headers.origin);
+    const initialSource: AxTapeSource = fromExtension
+      ? 'dev-extension'
+      : hasToken
+        ? 'dev-remote-qr'
+        : 'dev-live';
     const sessionId = `s_${randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
     const record: ConnectedSession = {
@@ -141,7 +180,7 @@ export class AxtapeBridge {
         sessionId,
         url: req.headers.origin || 'unknown',
         userAgentFamily: 'Browser',
-        source: hasToken ? 'dev-remote-qr' : 'dev-live',
+        source: initialSource,
         connectedAt: now,
         lastSeenAt: now,
         viewport: { width: 0, height: 0, dpr: 1 },
@@ -162,22 +201,25 @@ export class AxtapeBridge {
 
       if (msg.type === 'hello') {
         const env = msg.env as AxTapeEnv | undefined;
-        if (env) {
-          record.info.url = env.url;
-          record.info.userAgentFamily = env.userAgentFamily;
-          record.info.viewport = env.viewport;
+        if (env && typeof env === 'object') {
+          if (typeof env.url === 'string') record.info.url = env.url;
+          if (typeof env.userAgentFamily === 'string') record.info.userAgentFamily = env.userAgentFamily;
+          if (env.viewport && typeof env.viewport === 'object') record.info.viewport = env.viewport;
         }
-        if (typeof msg.source === 'string') {
+        if (typeof msg.source === 'string' && VALID_TAPE_SOURCES.has(msg.source as AxTapeSource)) {
           record.info.source = msg.source as AxTapeSource;
         }
-        if (typeof msg.anomalyCount === 'number') {
+        if (typeof msg.anomalyCount === 'number' && Number.isFinite(msg.anomalyCount)) {
           record.info.anomalyCount = msg.anomalyCount;
         }
         return;
       }
 
-      if (msg.type === 'tape_push' && msg.tape) {
+      if (msg.type === 'tape_push' && msg.tape && typeof msg.tape === 'object') {
         const tape = msg.tape as AxTapeV1;
+        if (tape.schema !== 'axtape@1' || !Array.isArray(tape.anomalies) || typeof tape.env?.url !== 'string') {
+          return;
+        }
         record.latestTape = tape;
         record.info.hasSentTape = true;
         record.info.anomalyCount = tape.anomalies.length;
@@ -248,7 +290,7 @@ export class AxtapeBridge {
     const fromLoopback = isLoopbackAddress(remoteAddr);
     const origin = req.headers.origin;
 
-    if (!isAllowedOrigin(origin, this.allowedOrigins)) {
+    if (!isAllowedOrigin(origin, this.allowedOrigins, { fromLoopback })) {
       this.rejectUpgrade(socket, 403, 'Forbidden origin');
       return true;
     }
@@ -535,7 +577,22 @@ export class AxtapeBridge {
     const sub = reqUrl.pathname.slice(this.apiPrefix.length);
     try {
       if (req.method === 'GET' && sub === '/health') {
-        this.sendJson(res, 200, { ok: true, sessions: this.sessions.size, lan: this.lan });
+        const origin = req.headers.origin;
+        if (isChromeExtensionOrigin(origin)) {
+          res.setHeader('Access-Control-Allow-Origin', origin!);
+          res.setHeader('Vary', 'Origin');
+        }
+        const localPort = req.socket?.localPort;
+        const port =
+          this.activePort ?? (typeof localPort === 'number' && localPort > 0 ? localPort : this.port);
+        this.sendJson(res, 200, {
+          ok: true,
+          service: 'axtape-bridge',
+          version: AXTAPE_BRIDGE_VERSION,
+          port,
+          sessions: this.sessions.size,
+          lan: this.lan,
+        });
         return true;
       }
 
@@ -660,6 +717,10 @@ export class AxtapeBridge {
     server.on('upgrade', (req, socket, head) => {
       this.handleUpgrade(req, socket, head);
     });
+    const currentAddr = server.address();
+    if (currentAddr && typeof currentAddr === 'object' && currentAddr.port > 0) {
+      this.activePort = currentAddr.port;
+    }
     server.once('listening', () => {
       const addr = server.address();
       if (addr && typeof addr === 'object') {
@@ -727,6 +788,8 @@ export class AxtapeBridge {
     this.sessions.clear();
     await new Promise<void>(resolve => this.wss.close(() => resolve()));
     if (this.server) {
+      this.server.closeIdleConnections?.();
+      this.server.closeAllConnections?.();
       await new Promise<void>(resolve => this.server!.close(() => resolve()));
       this.server = null;
     }

@@ -1,21 +1,24 @@
 # axtape (`@axtape/core`)
 
-> Live Browser & Mobile WebView Pair-Debugger + 2.4 KB Deterministic Flight Recorder for AI Coding Agents.
-> Framework-agnostic (React, Next.js, Vue, Svelte, Vanilla HTML, Lithent).
+> Live Browser & Mobile WebView Pair-Debugger + Zero-Install Chrome Extension (Element Pin) + 2.4 KB Deterministic Flight Recorder for AI Coding Agents.
+> Framework-agnostic (React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, Lithent).
+
+## When AI Agents Should Use axtape
+
+Use `axtape` alongside general Chrome automation extensions (Claude in Chrome, Chrome DevTools MCP, Playwright MCP) whenever a human developer is debugging a real UI/CSS/network issue:
+- `axtape` does **not** occupy `chrome.debugger` (CDP), so it runs cleanly side-by-side with other Chrome extensions.
+- Instead of driving the browser blindly or dumping raw HTML/screenshots, let the human reproduce the issue, **Pick** the exact element, and click **Send to Agent** (or **Copy Pin**).
+- `axtape_get_latest_tape` / `axtape_wait_for_tape` delivers ~300–600 tokens of structured root-cause data: `pinnedTarget` (CSS X-ray + nearest redacted `<!-- ... -->` HTML template/CMS comments + loaded `localhost` vs CDN script/stylesheet URLs), `anomalies`, `visualViewport`, and recent semantic events.
 
 ## Quick Onboarding
 
-Install:
-```bash
-npm install -D @axtape/core
-```
+### Option A: Zero-Install Chrome Extension (Works on ANY page — zero app code changes)
 
-1. Configure Vite (`vite.config.{ts,js,mjs}`, strictly dev-only, 0 B in production `vite build`):
+1. Locate the packaged unpacked MV3 extension and load it in `chrome://extensions` (Developer mode → Load unpacked):
 ```bash
-npx @axtape/core init
-npx @axtape/core init --dry-run --json
+npx @axtape/core extension-path
+npx @axtape/core extension-path --json
 ```
-
 2. Connect your local AI coding agent's MCP config without clobbering existing servers:
 ```bash
 npx @axtape/core connect claude       # .mcp.json (or --global -> ~/.claude.json)
@@ -23,20 +26,48 @@ npx @axtape/core connect cursor       # .cursor/mcp.json (or --global)
 npx @axtape/core connect codex        # ~/.codex/config.toml (or --project)
 npx @axtape/core connect antigravity  # ~/.gemini/antigravity/mcp_config.json
 ```
-All `connect` commands support `--dry-run`, `--bridge-url <url>`, `--config <path>`, and `--json`.
+3. `axtape mcp` automatically reuses a running bridge on `127.0.0.1:4848` (or Vite `:5173`) or auto-starts one on `127.0.0.1:4848`. You can also start the bridge explicitly:
+```bash
+npx @axtape/core bridge [--port 4848] [--lan] [--json]
+```
+4. In Chrome, click the `axtape` extension icon → **Attach this tab** (or enable per-origin **Auto-attach on reload** for `document_start` capture).
+
+### Option B: Vite Dev Plugin (0 B in production `vite build`, supports QR mobile WebView pairing)
+
+```bash
+npm install -D @axtape/core
+npx @axtape/core init
+npx @axtape/core init --dry-run --json
+```
+
+All `connect`, `init`, `bridge`, `extension-path`, `repro`, and `help` commands support `--json`.
 
 ## MCP Tools (`npx -y @axtape/core mcp`)
 
-Default bridge URL: `http://127.0.0.1:5173` (override via `--bridge-url` or `AXTAPE_BRIDGE_URL`).
+Bridge resolution (when `--bridge-url` / `AXTAPE_BRIDGE_URL` is omitted):
+1. Reuse `http://127.0.0.1:4848/__axtape/health` (`axtape-bridge`)
+2. Else reuse `http://127.0.0.1:5173/__axtape/sessions` (Vite plugin)
+3. Else auto-start embedded loopback `AxtapeBridge` on `127.0.0.1:4848`
 
 - `axtape_wait_for_tape({ timeoutMs?, sessionId? })` — Hands-free pair debugging: block until the human reproduces the bug in Chrome or a QR-paired mobile WebView and clicks **Send to Agent** on `<axtape-pill>`. Returns `{ timedOut: false, waitedMs, sessionId, tape }` immediately or `{ timedOut: true, waitedMs, activeSessions, suggested_action }`.
-- `axtape_list_sessions()` — List connected desktop Chrome and QR-paired mobile WebView sessions.
-- `axtape_get_latest_tape({ sessionId?, live? })` — Fetch the latest `axtape@1` flight tape (~300 tokens: events, viewport/visualViewport, anomalies, adapterTraces).
+- `axtape_list_sessions()` — List connected desktop Chrome (Vite or `dev-extension`) and QR-paired mobile WebView sessions.
+- `axtape_get_latest_tape({ sessionId?, live? })` — Fetch the latest `axtape@1` flight tape (~300–600 tokens: events, viewport/visualViewport, anomalies, `pinnedTarget`, `note`, `adapterTraces`).
 - `axtape_layout_audit({ sessionId? })` — Detect sticky/fixed click occlusion (`CLICK_OCCLUDED`), horizontal overflow (`HORIZONTAL_OVERFLOW`), clipped CTAs (`CLIPPED_INTERACTIVE`), and keyboard-hidden inputs (`FOCUSED_INPUT_HIDDEN_BY_KEYBOARD`).
 - `axtape_scroll_map({ sessionId? })` — List nested scrollable containers (`scrollTop`/`maxScrollTop`) and sticky/fixed overlays.
 - `axtape_inspect_styles({ selector, sessionId? })` — CSS X-ray: box model, flex/grid ancestor chain, stacking-context creators, clipping edges, typography, and WCAG contrast ratio.
 - `axtape_act_and_trace({ action, selector, value?, scrollTop?, settleMs?, sessionId? })` — Run `click | input | scroll | focus` with pre-action hit-test occlusion check, DOM mutation count, network starts, console errors, and `DEAD_CLICK` detection.
 - `axtape_save_tape({ sessionId?, filename?, dir?, live? })` — Save a tape under `.axtape/tapes/<id>.json` for deterministic local replay.
+
+## Element Pin (`Pick` → `pinnedTarget`)
+
+Clicking **Pick** on `<axtape-pill>` enters hover-highlight selection (`Esc` cancels) and captures `tape.pinnedTarget`:
+- `target`: stable semantic selector, tag, role, label, rect
+- `styles`: full `inspectStyles` CSS X-ray
+- `htmlComments`: up to 8 nearest enclosing/preceding redacted `<!-- ... -->` comments (surfaces SSR/CMS/template debug markers generically)
+- `resources`: redacted loaded `scripts` & `stylesheets` (`origin + pathname`, preserving `localhost`/`127.0.0.1` origins while stripping query strings)
+- `scrollTrace`: up to 20 compressed keyframes (`t`, `scrollY`, `containerScrollTop`, `rect`, `position`, `className`, `occludedBy`) passively recorded if the human scrolls after pinning — capturing sticky/fixed transitions, class toggles, and position jumps
+
+Clicking **Copy Pin** copies a compact 5-line Markdown summary (including scroll trace transitions when present) for pasting into any chat window.
 
 ## Anomaly Codes (`axtape@1`)
 
@@ -77,6 +108,8 @@ Returns `REPRODUCED`, `FIXED`, `DIVERGED`, or `CLEAN` and exports a standalone P
 
 Every CLI command supports `--json`:
 - `npx @axtape/core help --json`
+- `npx @axtape/core bridge --port 4848 --json`
+- `npx @axtape/core extension-path --json`
 - `npx @axtape/core connect <target> --dry-run --json`
 - `npx @axtape/core init --dry-run --json`
 - `npx @axtape/core repro <tape.json> --json`

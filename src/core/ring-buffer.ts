@@ -37,27 +37,33 @@ const SENSITIVE_PATTERNS: RegExp[] = [
   /\b(?:\d[ -]*?){13,19}\b/g, // credit card-like digit runs
   /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, // JWT
   /\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+\b/gi, // Authorization tokens
+  /\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9_-]{8,}\b/g, // API secret keys
 ];
+
+const SENSITIVE_KV_PATTERN =
+  /(["']?)\b(access_?token|auth_?token|session_?token|api_?key|secret|password|passwd|token|authorization|cookie|email)\1\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s&;,"')\]}]+)/gi;
 
 export function redactSensitiveText(input: string, maxLen = 200): string {
   let out = input;
   for (const pattern of SENSITIVE_PATTERNS) {
     out = out.replace(pattern, '[REDACTED]');
   }
+  out = out.replace(SENSITIVE_KV_PATTERN, '$1$2$1$3[REDACTED]');
   return truncateText(out, maxLen);
 }
 
 export function redactUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, 'http://localhost');
+    const safePath = redactSensitiveText(parsed.pathname, 240);
     const keys = Array.from(parsed.searchParams.keys());
     if (keys.length === 0) {
-      return `${parsed.origin}${parsed.pathname}`;
+      return `${parsed.origin}${safePath}`;
     }
     const redactedQuery = keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
-    return `${parsed.origin}${parsed.pathname}?${redactedQuery}`;
+    return `${parsed.origin}${safePath}?${redactedQuery}`;
   } catch {
-    return rawUrl.split('?')[0] ?? rawUrl;
+    return redactSensitiveText(rawUrl.split('?')[0] ?? rawUrl, 240);
   }
 }
 

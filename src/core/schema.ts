@@ -1,4 +1,4 @@
-export type AxTapeSource = 'dev-live' | 'dev-remote-qr' | 'prod-recorder';
+export type AxTapeSource = 'dev-live' | 'dev-remote-qr' | 'dev-extension' | 'prod-recorder';
 
 export interface SemanticTarget {
   selector: string;
@@ -58,6 +58,27 @@ export interface AxTapeEnv {
   frameworkHint?: string;
 }
 
+export interface PinnedScrollSample {
+  t: number;
+  scrollY: number;
+  containerScrollTop?: number;
+  rect: [number, number, number, number];
+  position: string;
+  className?: string;
+  occludedBy?: string;
+}
+
+export interface PinnedTargetContext {
+  target: SemanticTarget;
+  styles: InspectStylesResult;
+  htmlComments?: string[];
+  resources?: {
+    scripts: string[];
+    stylesheets: string[];
+  };
+  scrollTrace?: PinnedScrollSample[];
+}
+
 export interface AxTapeV1 {
   schema: 'axtape@1';
   id: string;
@@ -67,6 +88,7 @@ export interface AxTapeV1 {
   env: AxTapeEnv;
   events: AxTapeEvent[];
   anomalies: LayoutAnomaly[];
+  pinnedTarget?: PinnedTargetContext;
   adapterTraces?: Record<string, unknown>;
 }
 

@@ -6,13 +6,15 @@ import type {
   InspectStylesResult,
   LayoutAnomaly,
   LayoutAuditResult,
+  PinnedScrollSample,
+  PinnedTargetContext,
   ScrollContainerInfo,
   ScrollMapResult,
   SemanticTarget,
   StackingContextInfo,
   StickyOverlayInfo,
 } from './schema.js';
-import { redactUrl } from './ring-buffer.js';
+import { redactSensitiveText, redactUrl } from './ring-buffer.js';
 import {
   INTERACTIVE_SELECTOR,
   buildSelector,
@@ -337,21 +339,11 @@ export function scrollMap(doc: Document = document, win: Window = window): Scrol
   };
 }
 
-export function inspectStyles(
-  selector: string,
-  doc: Document = document,
+export function inspectElementStyles(
+  el: Element,
+  selector: string = buildSelector(el),
   win: Window = window,
-): { ok: true; result: InspectStylesResult } | { ok: false; candidates: string[] } {
-  let el: Element | null = null;
-  try {
-    el = doc.querySelector(selector);
-  } catch {
-    return { ok: false, candidates: findNearestInteractiveSelectors(doc, selector) };
-  }
-  if (!el || isAxtapeInternalElement(el)) {
-    return { ok: false, candidates: findNearestInteractiveSelectors(doc, selector) };
-  }
-
+): InspectStylesResult {
   const style = win.getComputedStyle(el);
   const rect = el.getBoundingClientRect();
 
@@ -402,41 +394,353 @@ export function inspectStyles(
   const contrastRatio = computeContrastRatio(style.color, effectiveBg);
 
   return {
-    ok: true,
-    result: {
-      selector,
-      target: buildSemanticTarget(el),
-      boxModel: {
-        rect: [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)],
-        margin: style.margin,
-        padding: style.padding,
-        border: `${style.borderTopWidth} ${style.borderTopStyle}`,
-        boxSizing: style.boxSizing,
-        display: style.display,
-        position: style.position,
-        zIndex: style.zIndex,
-        visibility: style.visibility,
-        opacity: parseFloat(style.opacity),
-        overflowX: style.overflowX,
-        overflowY: style.overflowY,
-        contentOverflow: {
-          xPx: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
-          yPx: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
-        },
-      },
-      flexGridChain,
-      stackingContexts,
-      clippingAncestors,
-      typography: {
-        fontSize: style.fontSize,
-        lineHeight: style.lineHeight,
-        fontWeight: style.fontWeight,
-        color: style.color,
-        effectiveBackgroundColor: effectiveBg,
-        contrastRatio,
+    selector,
+    target: buildSemanticTarget(el),
+    boxModel: {
+      rect: [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)],
+      margin: style.margin,
+      padding: style.padding,
+      border: `${style.borderTopWidth} ${style.borderTopStyle}`,
+      boxSizing: style.boxSizing,
+      display: style.display,
+      position: style.position,
+      zIndex: style.zIndex,
+      visibility: style.visibility,
+      opacity: parseFloat(style.opacity),
+      overflowX: style.overflowX,
+      overflowY: style.overflowY,
+      contentOverflow: {
+        xPx: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
+        yPx: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
       },
     },
+    flexGridChain,
+    stackingContexts,
+    clippingAncestors,
+    typography: {
+      fontSize: style.fontSize,
+      lineHeight: style.lineHeight,
+      fontWeight: style.fontWeight,
+      color: style.color,
+      effectiveBackgroundColor: effectiveBg,
+      contrastRatio,
+    },
   };
+}
+
+export function inspectStyles(
+  selector: string,
+  doc: Document = document,
+  win: Window = window,
+): { ok: true; result: InspectStylesResult } | { ok: false; candidates: string[] } {
+  let el: Element | null = null;
+  try {
+    el = doc.querySelector(selector);
+  } catch {
+    return { ok: false, candidates: findNearestInteractiveSelectors(doc, selector) };
+  }
+  if (!el || isAxtapeInternalElement(el)) {
+    return { ok: false, candidates: findNearestInteractiveSelectors(doc, selector) };
+  }
+
+  return {
+    ok: true,
+    result: inspectElementStyles(el, selector, win),
+  };
+}
+
+const COMMENT_NODE_TYPE = 8;
+
+export function extractSurroundingHtmlComments(
+  el: Element,
+  options: { maxComments?: number; maxAncestorDepth?: number; maxCommentLength?: number } = {},
+): string[] {
+  const maxComments = options.maxComments ?? 8;
+  const maxAncestorDepth = options.maxAncestorDepth ?? 6;
+  const maxCommentLength = options.maxCommentLength ?? 200;
+
+  const comments: string[] = [];
+  const seen = new Set<string>();
+
+  const pushComment = (raw: string | null | undefined): boolean => {
+    if (!raw) return false;
+    const cleaned = redactSensitiveText(raw, maxCommentLength);
+    if (!cleaned || seen.has(cleaned)) return false;
+    seen.add(cleaned);
+    comments.push(cleaned);
+    return comments.length >= maxComments;
+  };
+
+  let cur: Element | null = el;
+  for (let depth = 0; cur && depth <= maxAncestorDepth && comments.length < maxComments; depth++) {
+    const tag = cur.tagName?.toLowerCase();
+    if (tag === 'html') break;
+
+    let sib: ChildNode | null = cur.previousSibling;
+    let scannedSiblings = 0;
+    while (sib && scannedSiblings < 50 && comments.length < maxComments) {
+      if (sib.nodeType === COMMENT_NODE_TYPE) {
+        if (pushComment(sib.nodeValue)) return comments;
+      }
+      sib = sib.previousSibling;
+      scannedSiblings++;
+    }
+
+    if (depth === 0 && cur.childNodes) {
+      for (const child of Array.from(cur.childNodes)) {
+        if (child.nodeType === COMMENT_NODE_TYPE) {
+          if (pushComment(child.nodeValue)) return comments;
+        }
+      }
+    }
+
+    cur = cur.parentElement;
+  }
+
+  return comments;
+}
+
+export function redactResourceUrl(rawUrl: string, baseHref = 'http://localhost'): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl, baseHref);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (parsed.pathname.includes('/__axtape')) {
+      return null;
+    }
+    const cleanPath = redactSensitiveText(parsed.pathname, 240);
+    return `${parsed.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function collectPageResources(
+  doc: Document = document,
+  win: Window = window,
+): { scripts: string[]; stylesheets: string[] } {
+  const baseHref = win.location?.href || 'http://localhost';
+  const scripts: string[] = [];
+  const stylesheets: string[] = [];
+  const seenScripts = new Set<string>();
+  const seenStylesheets = new Set<string>();
+
+  const addScript = (raw: string) => {
+    if (scripts.length >= 20) return;
+    const clean = redactResourceUrl(raw, baseHref);
+    if (!clean || seenScripts.has(clean)) return;
+    seenScripts.add(clean);
+    scripts.push(clean);
+  };
+
+  const addStylesheet = (raw: string) => {
+    if (stylesheets.length >= 15) return;
+    const clean = redactResourceUrl(raw, baseHref);
+    if (!clean || seenStylesheets.has(clean)) return;
+    seenStylesheets.add(clean);
+    stylesheets.push(clean);
+  };
+
+  try {
+    const entries = win.performance?.getEntriesByType?.('resource') as
+      | Array<{ name?: string; initiatorType?: string }>
+      | undefined;
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        const name = entry?.name;
+        if (!name) continue;
+        const initiator = (entry.initiatorType || '').toLowerCase();
+        const pathNoQuery = name.split('?')[0]?.toLowerCase() ?? '';
+        if (initiator === 'script' || /\.(?:m?js|cjs)$/.test(pathNoQuery)) {
+          addScript(name);
+        } else if (initiator === 'css' || /\.css$/.test(pathNoQuery)) {
+          addStylesheet(name);
+        }
+      }
+    }
+  } catch {
+    // ignore performance API restrictions
+  }
+
+  try {
+    if (typeof doc.querySelectorAll === 'function') {
+      for (const scriptEl of Array.from(doc.querySelectorAll('script[src]'))) {
+        const src = scriptEl.getAttribute('src');
+        if (src) addScript(src);
+      }
+      for (const linkEl of Array.from(doc.querySelectorAll('link[rel~="stylesheet"][href]'))) {
+        const href = linkEl.getAttribute('href');
+        if (href) addStylesheet(href);
+      }
+    }
+  } catch {
+    // ignore DOM query failures
+  }
+
+  return { scripts, stylesheets };
+}
+
+export function capturePinnedTarget(
+  el: Element,
+  doc: Document = document,
+  win: Window = window,
+): PinnedTargetContext {
+  const target = buildSemanticTarget(el);
+  const styles = inspectElementStyles(el, target.selector, win);
+  const htmlComments = extractSurroundingHtmlComments(el);
+  const resources = collectPageResources(doc, win);
+  return {
+    target,
+    styles,
+    ...(htmlComments.length > 0 ? { htmlComments } : {}),
+    ...(resources.scripts.length > 0 || resources.stylesheets.length > 0 ? { resources } : {}),
+  };
+}
+
+function findNearestScrollableAncestor(el: Element, win: Window): Element | null {
+  let cur = el.parentElement;
+  while (cur && cur.tagName?.toLowerCase() !== 'html' && cur.tagName?.toLowerCase() !== 'body') {
+    const cs = win.getComputedStyle(cur);
+    if (
+      /^(auto|scroll)$/.test(cs.overflowY) &&
+      cur.scrollHeight > cur.clientHeight + 2
+    ) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+export function samplePinnedElementState(
+  el: Element,
+  doc: Document = document,
+  win: Window = window,
+  tOffset = 0,
+): PinnedScrollSample {
+  const rect = el.getBoundingClientRect();
+  const cs = win.getComputedStyle(el);
+  const scrollY = Math.round(
+    typeof win.scrollY === 'number'
+      ? win.scrollY
+      : (doc.scrollingElement?.scrollTop ?? doc.documentElement?.scrollTop ?? 0),
+  );
+  const scrollAncestor = findNearestScrollableAncestor(el, win);
+  const containerScrollTop = scrollAncestor ? Math.round(scrollAncestor.scrollTop) : undefined;
+
+  const rawClass =
+    typeof (el as HTMLElement).className === 'string'
+      ? (el as HTMLElement).className
+      : el.getAttribute?.('class') || '';
+  const className = rawClass.trim() ? redactSensitiveText(rawClass, 120) : undefined;
+
+  let occludedBy: string | undefined;
+  if (typeof doc.elementsFromPoint === 'function') {
+    const occ = checkElementOcclusion(el, doc, win);
+    if (occ.occluded && occ.blocker) {
+      occludedBy = occ.blocker.selector;
+    }
+  }
+
+  return {
+    t: Math.max(0, Math.round(tOffset)),
+    scrollY,
+    ...(containerScrollTop !== undefined ? { containerScrollTop } : {}),
+    rect: [Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height)],
+    position: cs.position || 'static',
+    ...(className ? { className } : {}),
+    ...(occludedBy ? { occludedBy } : {}),
+  };
+}
+
+export function shouldRecordScrollSample(
+  prev: PinnedScrollSample | undefined,
+  next: PinnedScrollSample,
+): boolean {
+  if (!prev) return true;
+  if (prev.position !== next.position) return true;
+  if ((prev.className ?? '') !== (next.className ?? '')) return true;
+  if ((prev.occludedBy ?? '') !== (next.occludedBy ?? '')) return true;
+  if (Math.abs(prev.rect[1] - next.rect[1]) >= 20) return true;
+  if (Math.abs(prev.rect[0] - next.rect[0]) >= 10) return true;
+  if (Math.abs(prev.rect[2] - next.rect[2]) >= 4 || Math.abs(prev.rect[3] - next.rect[3]) >= 4) {
+    return true;
+  }
+  if (Math.abs(prev.scrollY - next.scrollY) >= 120) return true;
+  if (
+    prev.containerScrollTop !== undefined &&
+    next.containerScrollTop !== undefined &&
+    Math.abs(prev.containerScrollTop - next.containerScrollTop) >= 120
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function appendPinnedScrollSample(
+  samples: PinnedScrollSample[],
+  next: PinnedScrollSample,
+  maxSamples = 20,
+): PinnedScrollSample[] {
+  const cap = Math.max(2, maxSamples);
+  if (samples.length < cap) {
+    return [...samples, next];
+  }
+  // Preserve baseline sample at index 0 + most recent (cap - 1) samples
+  return [samples[0]!, ...samples.slice(samples.length - (cap - 2)), next];
+}
+
+export function formatClipboardPin(
+  pinnedTarget: PinnedTargetContext,
+  options: { url?: string; note?: string; sessionId?: string } = {},
+): string {
+  const { target, htmlComments, resources, scrollTrace } = pinnedTarget;
+  const dims = target.rect ? `, ${target.rect[2]}x${target.rect[3]}` : '';
+  const labelPart = target.label ? ` "${redactSensitiveText(target.label, 40)}"` : '';
+  const lines: string[] = [
+    `[axtape pin] ${target.selector} (${target.tag}${dims})${labelPart}`,
+  ];
+
+  if (options.url) {
+    lines.push(`URL: ${redactUrl(options.url)}`);
+  }
+  if (options.note) {
+    lines.push(`Note: ${redactSensitiveText(options.note, 200)}`);
+  }
+  if (htmlComments && htmlComments.length > 0) {
+    const shown = htmlComments.slice(0, 2).map(c => `<!-- ${c} -->`).join(' | ');
+    const more = htmlComments.length > 2 ? ` (+${htmlComments.length - 2} more)` : '';
+    lines.push(`Comments: ${shown}${more}`);
+  }
+  if (scrollTrace && scrollTrace.length > 1) {
+    const first = scrollTrace[0]!;
+    const last = scrollTrace[scrollTrace.length - 1]!;
+    const positions = scrollTrace
+      .map(s => s.position)
+      .filter((pos, idx, arr) => idx === 0 || pos !== arr[idx - 1])
+      .slice(0, 6)
+      .join('->');
+    lines.push(
+      `Scroll trace: ${scrollTrace.length} keyframes (scrollY ${first.scrollY}->${last.scrollY}, pos: ${positions})`,
+    );
+  }
+  if (resources) {
+    const all = [...resources.scripts, ...resources.stylesheets];
+    if (all.length > 0) {
+      const localFirst = [
+        ...all.filter(u => /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(u)),
+        ...all.filter(u => !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(u)),
+      ];
+      const shown = localFirst.slice(0, 3).join(', ');
+      const more = localFirst.length > 3 ? ` (+${localFirst.length - 3} more)` : '';
+      lines.push(`Resources: ${shown}${more}`);
+    }
+  }
+  const sessionPart = options.sessionId ? ` (session: ${options.sessionId})` : '';
+  lines.push(`Next: call axtape_get_latest_tape()${sessionPart} for full CSS X-ray & anomalies.`);
+  return lines.join('\n');
 }
 
 function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {

@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–10 done** — `v0.2.0` (`#6`) DX features implemented, reviewed & remediated (42/42 unit + 10/10 Chrome E2E, `recorder` 2,483 B Brotli).
+> Status: **Phases 1–15 done (`v0.3.0` Zero-Install Chrome Extension, Element Pin & Scroll/Sticky Trajectory)** — all decisions (`DC-10`–`DC-14`) implemented & verified.
 
 ---
 
@@ -396,10 +396,240 @@ Files:
 
 ---
 
+## Phase 11 — Standalone/Auto-Start Bridge, Extension Packaging CLI & Element Pin Core: done
+
+Refs: RQ-18, RQ-19, RQ-21, RQ-22, DC-10, DC-12, DC-13, M-11, M-13
+
+### Entry Criteria
+- `DC-10`, `DC-11`, `DC-12`, and `DC-13` confirmed in `docs/DESIGN.md`.
+- Phases 1–10 baseline (`pnpm run test:unit`) passing cleanly.
+
+### Implementation Checklist
+- [x] Extend `AxtapeBridge` (`src/bridge/index.ts`, `src/bridge/pairing.ts`) with:
+  - Loopback-only `GET /__axtape/health` returning `{ ok: true, service: 'axtape-bridge', version, port, sessions }`.
+  - Loopback-restricted `chrome-extension://` WebSocket origin allow-list (rejecting non-loopback `chrome-extension://` and untrusted web origins with HTTP `403`).
+- [x] Extend `src/cli/cli.ts` (and `src/bridge/auto-bridge.ts`, `src/mcp/cli.ts`) with:
+  - `axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]` standalone server command.
+  - `axtape extension-path [--json]` resolving and returning the packaged `dist/extension` path.
+  - Auto-bridge resolution in `axtape mcp` (probe `127.0.0.1:4848/__axtape/health` → probe `127.0.0.1:5173/__axtape/sessions` → auto-start loopback `AxtapeBridge` on `127.0.0.1:4848` with `EADDRINUSE` reuse fallback and clean shutdown on `stdin` close / signal; preserve explicit `--bridge-url` / `AXTAPE_BRIDGE_URL` behavior).
+- [x] Extend `axtape@1` schema (`src/core/schema.ts`), probes (`src/core/probes.ts`), and observer (`src/core/observer.ts`):
+  - Add `'dev-extension'` to `AxTapeSource` and optional `pinnedTarget?: PinnedTargetContext` to `AxTapeV1`.
+  - Implement generic `capturePinnedTarget(el)` extracting `SemanticTarget`, `inspectStyles`, up to 8 nearest enclosing/preceding redacted `<!-- ... -->` HTML comments (max ancestor depth 6, `<= 200` chars each), and redacted loaded script/stylesheet resource URLs (`origin + pathname`, query stripped).
+  - Add `formatClipboardPin(pinnedTarget, options)` for compact chat-ready pin summaries.
+- [x] Extend `src/core/pill.ts`, `src/core/client-entry.ts`, and `src/core/relay.ts`:
+  - Add pluggable transport (`'ws'` default vs `'extension'` `window.postMessage` relay with channel nonce) so `client-bundle.js` works identically in both Vite/QR and Chrome Extension modes.
+  - Add **Pick** element-picker mode (hover outline, ignores `[data-axtape-internal="true"]`, `Esc` cancel), pinned chip display, and **Copy Pin** button alongside optional 1-line note and **Send to Agent**.
+  - Keep `src/recorder/index.ts` untouched (`dist/recorder/recorder.min.js` **2,483 B Brotli** `<= 2.5 KB`).
+
+### Baseline Tests
+- [x] Unit tests for `GET /__axtape/health`, `chrome-extension://` loopback-only WS authorization, `axtape bridge`, `axtape extension-path --json`, and `axtape mcp` auto-start/reuse resolution (`tests/unit/phase11-v03-core.test.ts` — 9/9 passed).
+- [x] Unit tests for `capturePinnedTarget` (HTML comment extraction, ancestor depth/count/length caps, PII redaction in comments and resource query strings, `localhost` resource preservation, and `formatClipboardPin`).
+- [x] Confirm `dist/recorder/recorder.min.js` remains strictly `<= 2.5 KB` Brotli (**2,483 B**) and all existing unit tests remain green (**51/51 unit tests passed**, strict `tsc` typecheck passed).
+
+### Exit Criteria
+- `axtape bridge`, `axtape mcp` auto-bridge, `axtape extension-path`, pluggable `extension` client transport, and `pinnedTarget` Element Picker core pass all unit tests with zero regressions on Phases 1–10.
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `src/bridge/auto-bridge.ts` (added)
+- `src/bridge/index.ts` (modified)
+- `src/bridge/pairing.ts` (modified)
+- `src/cli/cli.ts` (modified)
+- `src/core/browser.ts` (modified)
+- `src/core/client-entry.ts` (modified)
+- `src/core/index.ts` (modified)
+- `src/core/observer.ts` (modified)
+- `src/core/pill.ts` (modified)
+- `src/core/probes.ts` (modified)
+- `src/core/relay.ts` (added)
+- `src/core/ring-buffer.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/mcp/cli.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `tests/unit/phase11-v03-core.test.ts` (added)
+
+---
+
+## Phase 12 — Zero-Install Chrome Extension (MV3) with `activeTab` & Per-Origin `document_start` Auto-Attach: done
+
+Refs: RQ-18, RQ-20, RQ-21, RQ-22, DC-11, DC-12, DC-13, M-11, M-12, M-13
+
+### Entry Criteria
+- Phase 11 exit criteria passed.
+
+### Implementation Checklist
+- [x] Create MV3 Chrome extension under `extension/`:
+  - `extension/manifest.json` (`activeTab`, `scripting`, `storage`, `optional_host_permissions: ["http://*/*", "https://*/*"]`, zero install-time site-wide permissions).
+  - `extension/src/auto-attach.ts`: pure origin normalization, port-free Chrome match patterns, dynamic content-script ID/descriptor builders, permission reconciliation, loopback bridge URL/port validation, and bounded reconnect backoff.
+  - `extension/src/main-bootstrap.ts` (`MAIN` world bootstrap setting `window.__AXTAPE_CONFIG__ = { transport: 'extension', channelId, source: 'dev-extension' }` before running shared `client-bundle.js`).
+  - `extension/src/content-relay.ts` (`ISOLATED` world bidirectional relay between `window.postMessage` and `chrome.runtime.Port` with `event.source === window` and channel nonce validation, plus 20s heartbeat keep-alive).
+  - `extension/src/background.ts` (1:1 `tabId` ↔ WebSocket session manager to loopback bridge, bounded exponential reconnect backoff, on-demand `activeTab` injection, per-origin `chrome.scripting.registerContentScripts` with `runAt: "document_start"`, `chrome.permissions.onRemoved` auto-cleanup, and tab-close detach).
+  - `extension/src/popup.html`, `extension/src/popup.ts`, `extension/src/popup.css` (bridge health indicator, loopback port setting, **Attach / Detach this tab**, and **Auto-attach on `<origin>`** requesting permission synchronously in click handler).
+- [x] Wire `pnpm run build` (`scripts/build-extension.mjs`) in `package.json` to build `dist/extension/` (bundling extension scripts + syncing `manifest.json` version + copying popup assets and shared `client-bundle.js`), verify `dist/extension` is included via `package.json` `"files"`, and update `llms.txt`, `skills/axtape/SKILL.md`, and `README.md`.
+
+### Baseline Tests
+- [x] Unit tests for `extension/src/auto-attach.ts` (origin validation, rejecting `chrome://` / `file://` / invalid URLs, script ID stability, permission revocation reconciliation, loopback-only bridge port validation) (`tests/unit/phase12-extension.test.ts` — 5/5 passed).
+- [x] Build & manifest validation tests verifying `dist/extension/` contains all referenced MV3 entry points, minimal install-time permissions, and `axtape extension-path --json` reports `exists: true` (**56/56 total unit tests passed**, strict `tsc` across `src/`, `extension/`, and demo).
+
+### Exit Criteria
+- `pnpm run build` emits a valid, self-contained unpacked MV3 extension in `dist/extension/` that passes all unit and manifest validation checks.
+
+Files:
+- `README.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `extension/manifest.json` (added)
+- `extension/src/auto-attach.ts` (added)
+- `extension/src/background.ts` (added)
+- `extension/src/chrome.d.ts` (added)
+- `extension/src/content-relay.ts` (added)
+- `extension/src/main-bootstrap.ts` (added)
+- `extension/src/popup.css` (added)
+- `extension/src/popup.html` (added)
+- `extension/src/popup.ts` (added)
+- `extension/tsconfig.json` (added)
+- `llms.txt` (modified)
+- `package.json` (modified)
+- `scripts/build-extension.mjs` (added)
+- `skills/axtape/SKILL.md` (modified)
+- `tests/unit/phase12-extension.test.ts` (added)
+
+---
+
+## Phase 13 — v0.3 Test Hardening (Extension Security, CSP/Mixed-Content, Reconnect & PII Redaction): done
+
+Refs: RQ-11, RQ-12, RQ-18, RQ-19, RQ-20, RQ-21, DC-10, DC-11, DC-12, M-11, M-12, M-13
+
+### Entry Criteria
+- Phase 12 exit criteria passed.
+
+### Implementation Checklist
+- [x] Security tests for bridge WS upgrade: reject non-loopback `chrome-extension://`, malformed extension origins, and untrusted web origins (`403`); reject non-loopback `GET /__axtape/health` (`403`).
+- [x] Hardening tests for `content-relay.ts` / `client-entry.ts` postMessage channel: ignore spoofed messages with wrong channel nonce or foreign `event.source`, prevent duplicate injection on repeated **Attach** clicks.
+- [x] Hardening tests for `axtape mcp` auto-bridge under 5-way concurrent startup (`EADDRINUSE` race) and unrelated port occupant (must surface clear error rather than crashing or hijacking another service).
+- [x] Adversarial PII redaction tests for `pinnedTarget.htmlComments` (40+ payloads: emails, JWTs, bearer tokens, API secret keys, credit-card-like strings inside comments; tightened `SENSITIVE_PATTERNS` + `SENSITIVE_KV_PATTERN` in `src/core/ring-buffer.ts`) and `pinnedTarget.resources` (sensitive query tokens stripped while preserving `localhost:8082` host/port).
+- [x] Verify `dist/recorder/recorder.min.js` remains strictly `<= 2.5 KB` Brotli (**2,483 B**) with zero extension/WebSocket symbols.
+
+### Baseline Tests
+- [x] Dedicated hardening unit suite (`tests/unit/phase13-v03-hardening.test.ts` — 5/5 passed; total unit suite: **61/61 passed**).
+
+### Exit Criteria
+- All v0.3 hardening tests pass with zero P0/P1 defects and strict recorder Brotli gate passing (**2,483 B / 2,560 B**).
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `src/core/ring-buffer.ts` (modified)
+- `tests/unit/phase13-v03-hardening.test.ts` (added)
+
+---
+
+## Phase 14 — v0.3 Real Chrome Extension End-to-End Integration: done
+
+Refs: RQ-18, RQ-19, RQ-20, RQ-21, RQ-22, DC-10, DC-11, DC-12, DC-13, M-11, M-12, M-13
+
+### Entry Criteria
+- Phase 13 hardening suite passing cleanly.
+
+### Implementation Checklist
+- [x] Add real Chrome (unpacked MV3 extension via `playwright-core` persistent context with Chrome-for-Testing/Chromium executable resolution in `tests/browser/chrome-path.ts`) E2E suite (`tests/browser/e2e-phase14-extension.test.ts`) testing:
+  - Zero-install attachment to a local page served with **strict CSP (`connect-src 'none'`)**, verifying background relay bypasses page CSP and connects to loopback `AxtapeBridge` with `source: 'dev-extension'`.
+  - Full MCP roundtrip (`axtape_list_sessions`, `axtape_layout_audit`, `axtape_inspect_styles`, `axtape_wait_for_tape`) against the extension-attached tab.
+  - Interactive **Pick** mode clicking `#hero-cta` inside `<!-- START {nodeName=tems:tp, id=750, name=Sample} -->` / `<!-- START {nodeName=tems:cp, id=101, name=HeroCard} -->` comments, adding a 1-line note, clicking **Send to Agent**, and verifying `pinnedTarget.htmlComments`, `pinnedTarget.styles`, `pinnedTarget.resources` (query secrets stripped), and `note` arrive intact via MCP.
+  - Per-origin `document_start` auto-attach across page reload capturing an early load-time `UNCAUGHT_ERROR`, followed by clean disable/detach leaving subsequent reloads untouched.
+- [x] Resolve macOS `/var` → `/private/var` `realpath` symlink in `tests/browser/e2e-phase1.test.ts` and `tests/browser/e2e-phase8-v02.test.ts`, and add Playwright Chromium install step in `.github/workflows/ci.yml`.
+- [x] Remediate all consolidated `doc-driven-reviewer-v1` findings (3 Critical, 7 Warning, 5 Suggestion):
+  - **C-1**: Emit `Access-Control-Allow-Origin: <origin>` + `Vary: Origin` on loopback-only `GET /__axtape/health` strictly for valid `chrome-extension://` origins.
+  - **C-2**: Persist `prepare_auto_attach` + handle `chrome.permissions.onAdded` in `extension/src/background.ts` so first-time permission prompts that close the Chrome popup still complete `document_start` registration idempotently.
+  - **C-3**: Defer `port.disconnect()` after `{ type: 'detach' }` and tear down MAIN world on `port.onDisconnect` in `content-relay.ts` so in-place detach removes `<axtape-pill>` without reload and re-attach works cleanly.
+  - **W-1–W-7 & S-1–S-5**: Quoted/JSON secret redaction + path PII scrubbing in `redactUrl`, `<axtape-pill>` `document_start` status/anomaly sync + detach listener cleanup, `window`-level Pick pointer/click capture isolation, `http:`-only `--auto-bridge`, strict `src/mcp/cli.ts` arg parsing, `closeIdleConnections`/`closeAllConnections` in `AxtapeBridge.close()`, extension RPC sender validation, narrowed `postMessage` `targetOrigin`, non-CSS `link` filtering, `#note` hotkey isolation, defensive WS validation, and `0.3.0` version/doc sync (`package.json`, `extension/manifest.json`, `src/mcp/index.ts`, `CHANGELOG.md`, `docs/DESIGN.md`).
+- [x] Run full `pnpm run test` (build:all + strict typecheck + **61/61 unit tests** + **11/11 real Chrome E2E tests**) and `npm pack --dry-run` (`@axtape/core@0.3.0`, 108 files, verifying `dist/extension/*`, `llms.txt`, and `skills/axtape/SKILL.md`).
+
+### Baseline Tests
+- [x] Real Chrome MV3 extension E2E test suite (`tests/browser/e2e-phase14-extension.test.ts` — 1/1 passed, including strict CSP bypass, Element Pin, in-place detach/re-attach without reload, `document_start` pill sync & early error capture; total Chrome E2E suite: **11/11 passed**).
+
+### Exit Criteria
+- Full `pnpm run test` and `npm pack --dry-run` pass cleanly; all consolidated review findings remediated; `Files:` blocks and `Current Handoff` are updated for v0.3.0.
+
+Files:
+- `.github/workflows/ci.yml` (modified)
+- `CHANGELOG.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `extension/manifest.json` (modified)
+- `extension/src/background.ts` (modified)
+- `extension/src/chrome.d.ts` (modified)
+- `extension/src/content-relay.ts` (modified)
+- `extension/src/main-bootstrap.ts` (modified)
+- `extension/src/popup.ts` (modified)
+- `package.json` (modified)
+- `src/bridge/auto-bridge.ts` (modified)
+- `src/bridge/index.ts` (modified)
+- `src/core/client-entry.ts` (modified)
+- `src/core/pill.ts` (modified)
+- `src/core/probes.ts` (modified)
+- `src/core/ring-buffer.ts` (modified)
+- `src/mcp/cli.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `tests/browser/chrome-path.ts` (modified)
+- `tests/browser/e2e-phase1.test.ts` (modified)
+- `tests/browser/e2e-phase14-extension.test.ts` (added)
+- `tests/browser/e2e-phase8-v02.test.ts` (modified)
+- `tests/unit/phase13-v03-hardening.test.ts` (modified)
+
+---
+
+## Phase 15 — Scroll Timeline, Viewport Deduplication & Pinned Element Scroll/State Trajectory: done
+
+Refs: RQ-21, RQ-23, RQ-11, DC-14, M-14
+
+### Entry Criteria
+- Phases 11–14 passing full `pnpm run test` and approved by `doc-driven-reviewer-v1`.
+- `DC-14` confirmed in `docs/DESIGN.md`.
+
+### Implementation Checklist
+- [x] Extend `src/core/schema.ts` with `PinnedScrollSample` and optional `scrollTrace?: PinnedScrollSample[]` on `PinnedTargetContext`.
+- [x] Update `LiveObserver` (`src/core/observer.ts`):
+  - Suppress consecutive unchanged `viewport` events (`visualHeight`, `keyboardInsetPx`, `focusedOccluded`).
+  - Record debounced (`200ms`, `>= 4px` delta) `kind: 'scroll'` events for window and nested scrollable containers (ignoring `[data-axtape-internal="true"]`), flushing pending scroll state on `exportTape()`.
+  - Add `pinElement(el, doc, win)` live watcher tracking rAF-throttled scroll and `class`/`style` attribute mutations on the pinned element (recording up to 20 compressed keyframes on position/class/occlusion/rect/scroll changes, preserving baseline + latest state, refreshing styles on `exportTape()`, and cleaning up cleanly on unpin or `stop()`).
+- [x] Wire `observer.pinElement` in `src/core/client-entry.ts`, show live keyframe count on `<axtape-pill>` chip (`src/core/pill.ts`), include scroll-trace summary in `formatClipboardPin` (`src/core/probes.ts`), and update `llms.txt` / `skills/axtape/SKILL.md` / `README.md` / `CHANGELOG.md`.
+  - Omit noisy `textContent` labels on `html`/`body` root scroll containers (`src/core/selector.ts`) and deduplicate repeated `HTTP_ERROR` anomalies differing only by `(XXms)` duration (`src/core/observer.ts`).
+- [x] Keep `src/recorder/index.ts` untouched (`dist/recorder/recorder.min.js` **2,483 B Brotli** `<= 2.5 KB`).
+
+### Baseline Tests
+- [x] Unit tests covering `viewport` deduplication, debounced `kind: 'scroll'` recording & flush, `PinnedScrollSample` keyframe compression/redaction/cap (<= 20), watcher cleanup on unpin/`stop()`, root scroll container label omission, `HTTP_ERROR` duration-agnostic dedup, and `formatClipboardPin` scroll-trace summary (`tests/unit/phase15-scroll-trace.test.ts` — 5/5 passed; total unit suite: **66/66 passed**).
+- [x] Real Chrome E2E test verifying Pick → scroll through a sticky/class-toggling transition → Send to Agent delivers `kind: 'scroll'` events and `pinnedTarget.scrollTrace` keyframes showing `position` & `className` transitions (`tests/browser/e2e-phase15-scroll-trace.test.ts` — 1/1 passed; total Chrome E2E suite: **12/12 passed**).
+
+### Exit Criteria
+- Full `pnpm run test` passes cleanly (**66/66 unit + 12/12 Chrome E2E**), `recorder.min.js <= 2.5 KB` Brotli holds (**2,483 B**), and `dist/extension/` is rebuilt cleanly.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/MANUAL_TEST_CHECKLIST.md` (modified)
+- `docs/REQUIREMENTS.md` (modified)
+- `llms.txt` (modified)
+- `skills/axtape/SKILL.md` (modified)
+- `src/core/client-entry.ts` (modified)
+- `src/core/observer.ts` (modified)
+- `src/core/pill.ts` (modified)
+- `src/core/probes.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/core/selector.ts` (modified)
+- `tests/browser/e2e-phase15-scroll-trace.test.ts` (added)
+- `tests/unit/phase15-scroll-trace.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–10 complete (`v0.2.0` / issue `#6`) on branch `feat/v0.2-dx` with all `doc-driven-reviewer-v1` Critical/Warning findings remediated and verified (`pnpm run build:all`, `pnpm run typecheck`, **42/42 unit tests**, **10/10 real Chrome E2E tests**, `recorder.min.js` at **2,483 B Brotli** `<= 2,560 B`, `npm pack --dry-run` verified).
-- **Next step**: Merge `feat/v0.2-dx` PR for `axtape #6`, then proceed with `lithent #182` and `lithent #179`.
+- **Completed**:
+  - Phases 1–15 complete (`v0.3.0` Zero-Install Chrome Extension, Element Pin, Scroll Timeline & Pinned Element Scroll/State Trajectory).
+  - Consolidated `doc-driven-reviewer-v1` verdicts: Phases 11–14 **`APPROVE`** + Phase 15 **`APPROVE`** (0 Critical, 0 Warning remaining).
+  - Full `pnpm run test` passes: `build:all` + strict `typecheck` (`src/`, `extension/`, `examples/react-checkout-demo`) + **66/66 unit tests** + **12/12 real Chrome E2E tests** (including MV3 extension under strict CSP, Element Pin, in-place detach/re-attach, `document_start` auto-attach across reloads, and sticky/scroll `scrollTrace` keyframe transitions).
+  - `dist/recorder/recorder.min.js` remains **2,483 B Brotli** (`<= 2.5 KB`, zero extension/WebSocket symbols).
+- **Next step**: Ready for `v0.3.0` manual release checks (`M-11`–`M-14`) and npm publish when desired.
 - **Blockers**: None.
-- **Latest commit**: Committed on `feat/v0.2-dx` (see `git log -1`).
+- **Latest commit**: Committed as `feat(v0.3.0): add zero-install MV3 Chrome extension, Element Pin, auto-bridge & scroll trajectory`.
 

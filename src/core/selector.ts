@@ -86,6 +86,7 @@ export function buildSemanticTarget(el: Element): SemanticTarget {
   const rect = el.getBoundingClientRect();
   const isSensitiveInput =
     tag === 'input' || tag === 'textarea' || (el as HTMLElement).isContentEditable;
+  const isDocumentRoot = tag === 'html' || tag === 'body';
 
   let label: string | undefined;
   const ariaLabel = el.getAttribute('aria-label');
@@ -94,7 +95,7 @@ export function buildSemanticTarget(el: Element): SemanticTarget {
   } else if (isSensitiveInput) {
     const placeholder = el.getAttribute('placeholder') || el.getAttribute('name');
     label = placeholder ? redactSensitiveText(placeholder, 40) : undefined;
-  } else {
+  } else if (!isDocumentRoot) {
     const text = (el.textContent || '').trim();
     if (text.length > 0) {
       label = redactSensitiveText(text, 40);

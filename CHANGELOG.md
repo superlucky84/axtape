@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 (2026-12-22)
+
+Zero-Install MV3 Chrome Extension & Element Pin milestone.
+
+### Highlights
+- **Zero-Install MV3 Chrome Extension (`dist/extension/`, `axtape extension-path`)**:
+  - Works on **any** web page (Vite/RR7 SSR, legacy MPAs, CMS pages, HTTPS apps with strict CSP `connect-src 'none'`) with zero target-repo code or dependency changes.
+  - Background service worker relays `MAIN` ↔ `ISOLATED` (`window.postMessage` with per-tab random channel nonce) ↔ local loopback bridge WebSocket (`127.0.0.1:4848`), never occupying `chrome.debugger` (CDP) so it coexists cleanly with Claude in Chrome / DevTools MCP.
+  - Two-tier permission model: minimal install-time permissions (`activeTab`, `scripting`, `storage`) with on-demand **Attach this tab** plus opt-in per-origin **Auto-attach on reload** (`document_start` injection via `optional_host_permissions`, with automatic cleanup on permission revocation).
+- **Standalone Bridge & Auto-Start in `axtape mcp`**:
+  - Added `axtape bridge [--port 4848] [--host 127.0.0.1] [--lan] [--json]` and loopback-only `GET /__axtape/health` (with loopback-restricted `chrome-extension://` CORS & WebSocket auth).
+  - `axtape mcp` automatically probes `127.0.0.1:4848/__axtape/health` → Vite `127.0.0.1:5173/__axtape/sessions` → otherwise auto-starts an embedded loopback bridge on `127.0.0.1:4848` (with `EADDRINUSE` reuse fallback and clean shutdown).
+- **Element Pin (`Pick` / `Copy Pin` / `pinnedTarget`) & Scroll Trajectory**:
+  - Added interactive **Pick** mode and **Copy Pin** button to `<axtape-pill>` capturing `SemanticTarget`, `inspectStyles` CSS X-ray, up to 8 nearest enclosing/preceding redacted `<!-- ... -->` HTML comments (max depth 6, `<= 200` chars), and redacted loaded script/stylesheet URLs (`origin + pathname`, preserving `localhost`/`127.0.0.1` origins while stripping query secrets).
+  - Added debounced `kind: 'scroll'` timeline recording, consecutive `viewport` event deduplication, and live pinned-element `scrollTrace` keyframes (up to 20 compressed keyframes capturing `scrollY`, `containerScrollTop`, `rect`, `position`, `className` toggles, and mid-scroll `occludedBy`).
+  - Kept `@axtape/core/recorder` untouched (`2,483 B` Brotli `<= 2.5 KB`, zero extension/WebSocket symbols).
+- **Updated Agent Self-Discovery**: Updated `llms.txt`, `skills/axtape/SKILL.md`, and `README.md` with v0.3 extension setup and guidance for using `axtape` alongside general Chrome extensions.
+
 ## 0.2.0 (2026-12-22)
 
 Developer Experience (DX) & Agent Self-Discovery milestone (#6).

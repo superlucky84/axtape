@@ -1,6 +1,6 @@
 {
   "name": "@axtape/core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Live browser & mobile WebView pair-debugger + 2KB deterministic flight recorder for AI coding agents — works with React, Next.js, Vue, Svelte, Vanilla HTML, and Lithent.",
   "license": "MIT",
   "author": "Kim Jinwoo <superlucky84>",
@@ -112,9 +112,9 @@
     "vitest": "^3.0.5"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && esbuild src/core/client-entry.ts --bundle --format=iife --target=es2022 --outfile=dist/core/client-bundle.js && esbuild src/recorder/index.ts --bundle --minify --format=esm --target=es2022 --outfile=dist/recorder/recorder.min.js && chmod +x dist/cli/cli.js dist/mcp/cli.js dist/repro/cli.js",
+    "build": "tsc -p tsconfig.json && esbuild src/core/client-entry.ts --bundle --format=iife --target=es2022 --outfile=dist/core/client-bundle.js && esbuild src/recorder/index.ts --bundle --minify --format=esm --target=es2022 --outfile=dist/recorder/recorder.min.js && node scripts/build-extension.mjs && chmod +x dist/cli/cli.js dist/mcp/cli.js dist/repro/cli.js",
     "build:all": "pnpm run build && pnpm --filter react-checkout-demo build",
-    "typecheck": "tsc -p tsconfig.json --noEmit && pnpm --filter react-checkout-demo typecheck",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p extension/tsconfig.json --noEmit && pnpm --filter react-checkout-demo typecheck",
     "test:unit": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test": "pnpm run build:all && pnpm run typecheck && pnpm run test:unit && pnpm run test:browser",
