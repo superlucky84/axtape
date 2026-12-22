@@ -43,6 +43,32 @@ interface PendingRpc {
   timer: NodeJS.Timeout;
 }
 
+export type WaitForTapeResult =
+  | {
+      timedOut: false;
+      waitedMs: number;
+      sessionId: string;
+      tape: AxTapeV1;
+    }
+  | {
+      timedOut: true;
+      waitedMs: number;
+      activeSessions: SessionInfo[];
+      suggested_action: string;
+    };
+
+interface TapeWaiter {
+  sessionId?: string;
+  startedAt: number;
+  timer: NodeJS.Timeout;
+  resolve: (result: WaitForTapeResult) => void;
+  cleanup: () => void;
+}
+
+const DEFAULT_WAIT_TIMEOUT_MS = 60_000;
+const MIN_WAIT_TIMEOUT_MS = 100;
+const MAX_WAIT_TIMEOUT_MS = 240_000;
+
 export interface AxtapeBridgeOptions {
   host?: string;
   port?: number;
@@ -79,6 +105,7 @@ export class AxtapeBridge {
   private readonly wss: WebSocketServer;
   private readonly sessions = new Map<string, ConnectedSession>();
   private readonly pendingRpcs = new Map<string, PendingRpc>();
+  private readonly tapeWaiters = new Set<TapeWaiter>();
   private lastPushedTape: { sessionId: string; tape: AxTapeV1 } | null = null;
   private server: http.Server | null = null;
   private activePort: number | null = null;
@@ -156,6 +183,7 @@ export class AxtapeBridge {
         record.info.anomalyCount = tape.anomalies.length;
         record.info.url = tape.env.url;
         this.lastPushedTape = { sessionId, tape };
+        this.notifyTapeWaiters(sessionId, tape);
         return;
       }
 
@@ -176,6 +204,18 @@ export class AxtapeBridge {
       this.sessions.delete(sessionId);
       if (this.lastPushedTape?.sessionId === sessionId) {
         this.lastPushedTape = null;
+      }
+      const now = Date.now();
+      for (const waiter of Array.from(this.tapeWaiters)) {
+        if (waiter.sessionId === sessionId) {
+          waiter.cleanup();
+          waiter.resolve({
+            timedOut: true,
+            waitedMs: Math.max(0, now - waiter.startedAt),
+            activeSessions: this.listSessions(),
+            suggested_action: `Session "${sessionId}" disconnected while waiting. Call axtape_wait_for_tape without sessionId to accept the reloaded tab.`,
+          });
+        }
       }
       for (const [reqId, pending] of this.pendingRpcs) {
         if (pending.sessionId === sessionId) {
@@ -311,6 +351,78 @@ export class AxtapeBridge {
 
       this.pendingRpcs.set(requestId, { sessionId: session.info.sessionId, resolve, reject, timer });
       session.ws.send(JSON.stringify({ type: 'rpc_request', requestId, method, params }));
+    });
+  }
+
+  private notifyTapeWaiters(sessionId: string, tape: AxTapeV1): void {
+    const now = Date.now();
+    for (const waiter of Array.from(this.tapeWaiters)) {
+      if (waiter.sessionId && waiter.sessionId !== sessionId) continue;
+      waiter.cleanup();
+      waiter.resolve({
+        timedOut: false,
+        waitedMs: Math.max(0, now - waiter.startedAt),
+        sessionId,
+        tape,
+      });
+    }
+  }
+
+  async waitForTape(
+    options: { timeoutMs?: number; sessionId?: string; signal?: AbortSignal } = {},
+  ): Promise<WaitForTapeResult> {
+    const rawTimeout =
+      typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
+        ? Math.round(options.timeoutMs)
+        : DEFAULT_WAIT_TIMEOUT_MS;
+    const timeoutMs = Math.min(Math.max(rawTimeout, MIN_WAIT_TIMEOUT_MS), MAX_WAIT_TIMEOUT_MS);
+    const startedAt = Date.now();
+
+    if (options.signal?.aborted) {
+      return {
+        timedOut: true,
+        waitedMs: 0,
+        activeSessions: this.listSessions(),
+        suggested_action: 'Wait aborted before a tape arrived.',
+      };
+    }
+
+    return new Promise<WaitForTapeResult>(resolve => {
+      const onAbort = () => {
+        waiter.cleanup();
+        resolve({
+          timedOut: true,
+          waitedMs: Math.max(0, Date.now() - startedAt),
+          activeSessions: this.listSessions(),
+          suggested_action: 'Wait cancelled before a tape arrived.',
+        });
+      };
+
+      const timer = setTimeout(() => {
+        waiter.cleanup();
+        resolve({
+          timedOut: true,
+          waitedMs: Math.max(0, Date.now() - startedAt),
+          activeSessions: this.listSessions(),
+          suggested_action:
+            'Reproduce the issue in your browser or mobile WebView and click "Send to Agent" on <axtape-pill>, then call axtape_wait_for_tape again.',
+        });
+      }, timeoutMs);
+
+      const waiter: TapeWaiter = {
+        sessionId: options.sessionId,
+        startedAt,
+        timer,
+        resolve,
+        cleanup: () => {
+          clearTimeout(timer);
+          this.tapeWaiters.delete(waiter);
+          options.signal?.removeEventListener('abort', onAbort);
+        },
+      };
+
+      this.tapeWaiters.add(waiter);
+      options.signal?.addEventListener('abort', onAbort, { once: true });
     });
   }
 
@@ -460,6 +572,47 @@ export class AxtapeBridge {
         return true;
       }
 
+      if (req.method === 'GET' && sub === '/tape/wait') {
+        if (req.headers.origin && !isAllowedOrigin(req.headers.origin, this.allowedOrigins)) {
+          this.sendJson(res, 403, {
+            error: {
+              code: 'INVALID_INPUT',
+              message: 'Forbidden origin for wait endpoint.',
+              suggested_action: 'Call /__axtape/tape/wait from localhost MCP tooling only.',
+            },
+          });
+          return true;
+        }
+        if (res.destroyed || req.destroyed) {
+          return true;
+        }
+        const sessionId = reqUrl.searchParams.get('sessionId') || undefined;
+        const timeoutParam = reqUrl.searchParams.get('timeoutMs');
+        const parsedTimeout =
+          timeoutParam !== null && timeoutParam.trim() !== '' ? Number(timeoutParam) : undefined;
+        const ac = new AbortController();
+        const onResClose = () => {
+          if (!res.writableEnded) ac.abort();
+        };
+        res.once('close', onResClose);
+        try {
+          const result = await this.waitForTape({
+            sessionId,
+            timeoutMs:
+              typeof parsedTimeout === 'number' && Number.isFinite(parsedTimeout)
+                ? parsedTimeout
+                : undefined,
+            signal: ac.signal,
+          });
+          if (!res.writableEnded && !res.destroyed) {
+            this.sendJson(res, 200, result);
+          }
+        } finally {
+          res.off('close', onResClose);
+        }
+        return true;
+      }
+
       if (req.method === 'POST' && sub === '/rpc') {
         const body = await this.readJsonBody(req);
         const method = String(body.method ?? '');
@@ -548,6 +701,17 @@ export class AxtapeBridge {
   }
 
   async close(): Promise<void> {
+    const now = Date.now();
+    for (const waiter of Array.from(this.tapeWaiters)) {
+      waiter.cleanup();
+      waiter.resolve({
+        timedOut: true,
+        waitedMs: Math.max(0, now - waiter.startedAt),
+        activeSessions: [],
+        suggested_action: 'Bridge shut down while waiting for a tape. Restart the dev server and retry.',
+      });
+    }
+    this.tapeWaiters.clear();
     for (const [, pending] of this.pendingRpcs) {
       clearTimeout(pending.timer);
       pending.reject({

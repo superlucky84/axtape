@@ -61,7 +61,7 @@ describe('axtape utilities', () => {
 });
 
 describe('axtape/mcp protocol & self-repairable errors', () => {
-  it('exposes all 7 Phase-1 tools including axtape_inspect_styles', async () => {
+  it('exposes all 8 MCP tools including axtape_inspect_styles and axtape_wait_for_tape', async () => {
     const handler = new AxtapeMcpHandler({ bridgeUrl: 'http://127.0.0.1:59999' });
     const initResp = await handler.handleJsonRpc({
       jsonrpc: '2.0',
@@ -84,6 +84,7 @@ describe('axtape/mcp protocol & self-repairable errors', () => {
       'axtape_inspect_styles',
       'axtape_act_and_trace',
       'axtape_save_tape',
+      'axtape_wait_for_tape',
     ]);
   });
 

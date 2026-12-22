@@ -20,6 +20,8 @@ import { checkElementOcclusion, layoutAudit } from './probes.js';
 export interface LiveObserverOptions {
   source?: AxTapeSource;
   maxEvents?: number;
+  /** Emit HANGING_REQUEST when a fetch remains unsettled past this threshold in ms (default: 10000; <= 0 disables). */
+  hangingRequestMs?: number;
   adapters?: AxTapeAdapter[];
   onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
 }
@@ -28,14 +30,17 @@ export class LiveObserver {
   private readonly events: RingBuffer<AxTapeEvent>;
   private readonly runtimeAnomalies: RingBuffer<LayoutAnomaly>;
   private readonly source: AxTapeSource;
+  private readonly hangingRequestMs: number;
   private readonly adapters: AxTapeAdapter[];
   private readonly onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
   private readonly startTime = Date.now();
   private started = false;
   private cleanups: Array<() => void> = [];
+  private readonly pendingFetchTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(options: LiveObserverOptions = {}) {
     this.source = options.source ?? 'dev-live';
+    this.hangingRequestMs = options.hangingRequestMs ?? 10_000;
     this.events = new RingBuffer<AxTapeEvent>(options.maxEvents ?? 80);
     this.runtimeAnomalies = new RingBuffer<LayoutAnomaly>(20);
     this.adapters = options.adapters ?? [];
@@ -194,11 +199,24 @@ export class LiveObserver {
         return origFetch(input, init);
       }
       const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
+      const path = redactPath(urlStr);
       const t0 = performance.now();
+      let hangTimer: ReturnType<typeof setTimeout> | null = null;
+      if (Number.isFinite(this.hangingRequestMs) && this.hangingRequestMs > 0) {
+        hangTimer = setTimeout(() => {
+          if (hangTimer) this.pendingFetchTimers.delete(hangTimer);
+          hangTimer = null;
+          this.pushRuntimeAnomaly({
+            code: 'HANGING_REQUEST',
+            severity: 'error',
+            detail: `${method} ${redactSensitiveText(path, 120)} still pending after ${this.hangingRequestMs}ms.`,
+          });
+        }, this.hangingRequestMs);
+        this.pendingFetchTimers.add(hangTimer);
+      }
       try {
         const res = await origFetch(input, init);
         const durationMs = Math.round(performance.now() - t0);
-        const path = redactPath(urlStr);
         this.events.push({
           t: this.nowOffset(),
           kind: 'network',
@@ -218,7 +236,6 @@ export class LiveObserver {
         return res;
       } catch (err) {
         const durationMs = Math.round(performance.now() - t0);
-        const path = redactPath(urlStr);
         this.events.push({
           t: this.nowOffset(),
           kind: 'network',
@@ -234,6 +251,12 @@ export class LiveObserver {
           detail: `${method} ${path} network failure (${redactSensitiveText(String(err), 120)}).`,
         });
         throw err;
+      } finally {
+        if (hangTimer) {
+          clearTimeout(hangTimer);
+          this.pendingFetchTimers.delete(hangTimer);
+          hangTimer = null;
+        }
       }
     };
     win.fetch = wrappedFetch as typeof fetch;
@@ -275,6 +298,8 @@ export class LiveObserver {
   }
 
   stop(): void {
+    for (const timer of this.pendingFetchTimers) clearTimeout(timer);
+    this.pendingFetchTimers.clear();
     for (const fn of this.cleanups) fn();
     this.cleanups = [];
     this.started = false;
@@ -314,7 +339,10 @@ export class LiveObserver {
     const seen = new Set<string>();
     const mergedAnomalies: LayoutAnomaly[] = [];
     for (const an of [...audit.anomalies, ...this.runtimeAnomalies.toArray()]) {
-      const key = `${an.code}|${an.target?.selector ?? ''}|${an.blocker?.selector ?? ''}`;
+      const hasLocator = Boolean(an.target?.selector || an.blocker?.selector);
+      const key = hasLocator
+        ? `${an.code}|${an.target?.selector ?? ''}|${an.blocker?.selector ?? ''}`
+        : `${an.code}|${an.detail}`;
       if (seen.has(key)) continue;
       seen.add(key);
       mergedAnomalies.push(an);

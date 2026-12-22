@@ -21,6 +21,8 @@ export interface AxtapeVitePluginOptions {
   tapesDir?: string;
   /** RPC timeout in ms (default: 5000). */
   rpcTimeoutMs?: number;
+  /** Emit HANGING_REQUEST when a fetch stays pending past this threshold in ms (default: 10000; <= 0 disables). */
+  hangingRequestMs?: number;
 }
 
 const CLIENT_SCRIPT_PATH = '/__axtape/client.js';
@@ -109,6 +111,9 @@ export function axtapeVitePlugin(options: AxtapeVitePluginOptions = {}): Plugin 
     transformIndexHtml() {
       const configScript = `window.__AXTAPE_CONFIG__ = ${JSON.stringify({
         showPill: options.showPill !== false,
+        ...(typeof options.hangingRequestMs === 'number'
+          ? { hangingRequestMs: options.hangingRequestMs }
+          : {}),
       })};`;
       return [
         {

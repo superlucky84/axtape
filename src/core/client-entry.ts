@@ -15,6 +15,7 @@ declare global {
     __AXTAPE_CONFIG__?: {
       wsUrl?: string;
       showPill?: boolean;
+      hangingRequestMs?: number;
     };
     __AXTAPE__?: {
       observer: LiveObserver;
@@ -70,6 +71,7 @@ export function initAxtapeClient(): void {
 
   const observer = new LiveObserver({
     source: token ? 'dev-remote-qr' : 'dev-live',
+    ...(typeof cfg.hangingRequestMs === 'number' ? { hangingRequestMs: cfg.hangingRequestMs } : {}),
     onAnomaly(anomalies) {
       pill?.setAnomalyCount(anomalies.length);
     },

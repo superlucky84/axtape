@@ -15,6 +15,7 @@ export type AxTapeAnomalyCode =
   | 'CLIPPED_INTERACTIVE'
   | 'DEAD_CLICK'
   | 'HTTP_ERROR'
+  | 'HANGING_REQUEST'
   | 'UNCAUGHT_ERROR';
 
 export interface LayoutAnomaly {
