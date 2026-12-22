@@ -14,6 +14,7 @@ export interface RecorderAnomaly {
     | 'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD'
     | 'HORIZONTAL_OVERFLOW'
     | 'HTTP_ERROR'
+    | 'HANGING_REQUEST'
     | 'UNCAUGHT_ERROR';
   severity: 'error' | 'warn';
   target?: RecorderTarget;
@@ -62,6 +63,7 @@ export interface FlightRecorderOptions {
   maxEvents?: number;
   maxAnomalies?: number;
   captureFetch?: boolean;
+  hangingRequestMs?: number;
   adapters?: Array<{ name: string; captureTurnTrace?: () => unknown }>;
 }
 
@@ -263,11 +265,21 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
 
       if (options.captureFetch !== false && typeof win.fetch === 'function') {
         const origFetch = win.fetch.bind(win);
+        const hangMs = options.hangingRequestMs ?? 10_000;
+        const timers = new Set<ReturnType<typeof setTimeout>>();
         win.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
           const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
           const path = safePath(raw, win.location.href);
           const t0 = performance.now();
+          let tm: ReturnType<typeof setTimeout> | undefined;
+          if (Number.isFinite(hangMs) && hangMs > 0) {
+            tm = setTimeout(() => {
+              if (tm) timers.delete(tm);
+              pushAn({ code: 'HANGING_REQUEST', severity: 'error', detail: redactPii(`${method} ${path} pending >${hangMs}ms`) });
+            }, hangMs);
+            timers.add(tm);
+          }
           try {
             const res = await origFetch(input, init);
             const ms = Math.round(performance.now() - t0);
@@ -280,9 +292,16 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
             pushEv({ t: t(), kind: 'network', method, path, status: 0, durationMs: Math.round(performance.now() - t0), ok: false });
             pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: redactPii(`${method} ${path}: ${String(err)}`) });
             throw err;
+          } finally {
+            if (tm) {
+              clearTimeout(tm);
+              timers.delete(tm);
+            }
           }
         }) as typeof fetch;
         cleanups.push(() => {
+          for (const id of timers) clearTimeout(id);
+          timers.clear();
           win.fetch = origFetch;
         });
       }

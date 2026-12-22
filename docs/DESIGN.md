@@ -99,6 +99,7 @@ export interface LayoutAnomaly {
     | 'CLIPPED_INTERACTIVE'
     | 'DEAD_CLICK'
     | 'HTTP_ERROR'
+    | 'HANGING_REQUEST'
     | 'UNCAUGHT_ERROR';
   severity: 'error' | 'warn';
   target?: SemanticTarget;
@@ -161,6 +162,7 @@ Designed to be compact, deterministic, and self-repairable:
 | `axtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
 | `axtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
 | `axtape_save_tape` | Persist the active tape to `.axtape/tapes/<id>.json` for `axtape repro` | ~100 tokens |
+| `axtape_wait_for_tape` | Block until the next human **Send to Agent** push (`GET /__axtape/tape/wait`) or return structured timeout | ~300–600 tokens |
 
 All MCP errors return `{ code, message, suggested_action }` (e.g., `NO_CONNECTED_SESSION`, `SESSION_DISCONNECTED`, `TARGET_NOT_FOUND` with top-3 nearest interactive selectors).
 
@@ -227,3 +229,39 @@ export interface AxTapeAdapter {
   - *Decision*: Run a local bridge hub on `127.0.0.1` (standalone or mounted inside `axtape/vite` dev middleware) and expose `axtape-mcp` as a thin `stdio` MCP server that talks to the bridge over local HTTP.
   - *Rationale*: Works seamlessly with Claude Code, Codex CLI, and Antigravity without dropping the MCP connection when the Vite dev server restarts.
   - *Validation*: Phase 1 & Phase 6 MCP end-to-end integration tests (`M-1`).
+- [x] **DC-6 (Closed): `axtape connect` registers `npx -y @axtape/core mcp` with format-safe JSON/TOML merging.**
+  - *Decision*: Target config defaults:
+    - `claude`: `<cwd>/.mcp.json` (`--global`: `~/.claude.json`), JSON `mcpServers.axtape`.
+    - `cursor`: `<cwd>/.cursor/mcp.json` (`--global`: `~/.cursor/mcp.json`), JSON `mcpServers.axtape`.
+    - `codex`: `~/.codex/config.toml` (`--project`: `<cwd>/.codex/config.toml`), TOML `[mcp_servers.axtape]` with section-level replacement preserving unrelated tables and comments.
+    - `antigravity`: `~/.gemini/antigravity/mcp_config.json`, JSON `mcpServers.axtape`.
+    All targets accept `--config <path>`, `--dry-run`, `--bridge-url <url>` (passed via `args: ["-y", "@axtape/core", "mcp", "--bridge-url", "<url>"]`), and `--json`.
+  - *Rationale*: Package is published as `@axtape/core` (`bin: axtape`), so `npx -y @axtape/core mcp` resolves reliably without package-name ambiguity; passing `--bridge-url` in `args` keeps JSON and TOML serialization uniform and avoids nested env-table TOML pitfalls.
+  - *Validation*: Phase 8 & Phase 9 onboarding unit/hardening tests (`M-7`).
+- [x] **DC-7 (Closed): `axtape init` applies safe 1-line Vite plugin edits by default and falls back to `manual_required` on complex configs.**
+  - *Decision*: Detect `package.json` and `vite.config.{ts,mts,js,mjs,cjs}`. When unambiguous (standard `defineConfig({ plugins: [...] })`, `export default { plugins: [...] }`, or `defineConfig({ ... })` without `plugins`), insert `import { axtapeVitePlugin } from '@axtape/core/vite'` (or CJS `require`) and `axtapeVitePlugin()` (or `axtapeVitePlugin({ remote: true })` with `--remote`). Support `--dry-run` and `--json`. If already configured, return `status: 'already_configured'`; if the config uses dynamic/referenced `plugins` expressions that cannot be safely patched, return `status: 'manual_required'` with an exact copy-paste snippet without touching the file.
+  - *Rationale*: Zero-dependency, deterministic config patching covers 95%+ of Vite templates while guaranteeing complex configs are never corrupted.
+  - *Validation*: Phase 8, Phase 9, and Phase 10 real Vite build E2E (`M-7`).
+- [x] **DC-8 (Closed): `axtape_wait_for_tape` waits strictly for the next `tape_push` with bounded timeout `[100, 240_000]ms`.**
+  - *Decision*: Add loopback-only `GET /__axtape/tape/wait?timeoutMs=...&sessionId=...` on `AxtapeBridge`. Waiters resolve only on a fresh `tape_push` arriving *after* the wait starts (ignoring stale pre-wait `lastPushedTape`), work even if no session is connected yet when `sessionId` is omitted, clean up immediately on HTTP client disconnect or bridge shutdown, clamp `timeoutMs` to `[100, 240_000]` (default `60_000`, safely below Node `undici` 300s default `headersTimeout`), and return HTTP 200 `{ timedOut: true, waitedMs, activeSessions, suggested_action }` on timeout.
+  - *Rationale*: Prevents stale tape loops, allows starting hands-free wait before QR pairing/reload, avoids undici headers-timeout errors, and keeps MCP tool calls clean on timeout.
+  - *Validation*: Phase 8, Phase 9 concurrency/security tests, and Phase 10 real Chrome `<axtape-pill>` E2E (`M-8`).
+- [x] **DC-9 (Closed): `HANGING_REQUEST` timer tracking in both `LiveObserver` and `axtape/recorder` within the `<= 2.5 KB` Brotli cap.**
+  - *Decision*: Track pending `fetch` timers with configurable `hangingRequestMs` (default `10_000`, `<= 0` disables; also configurable via `axtapeVitePlugin({ hangingRequestMs })`). When a `fetch` remains unsettled past `hangingRequestMs`, emit `HANGING_REQUEST` with method + pathname only (query params redacted, zero request bodies/auth headers), clear timers on settle and `stop()`, and preserve distinct detail-keyed runtime anomalies in `LiveObserver.exportTape()`.
+  - *Rationale*: Surfaces silent pending-request failures identically in dev and production without leaking secrets or exceeding the `2.5 KB` Brotli recorder budget.
+  - *Validation*: Phase 8, Phase 9 redaction/size-gate tests, and Phase 10 real Chrome E2E (`M-9`).
+
+---
+
+## 8. v0.2 DX Contracts (`#6`)
+
+### 8.1 Blocking Long-Poll Contract (`GET /__axtape/tape/wait`)
+- **Query params**: `timeoutMs` (optional integer, default `60000`, clamped `100..240000`), `sessionId` (optional string).
+- **Success (`200`)**: `{ timedOut: false, waitedMs: number, sessionId: string, tape: AxTapeV1 }`.
+- **Timeout (`200`)**: `{ timedOut: true, waitedMs: number, activeSessions: SessionInfo[], suggested_action: string }`.
+- **Security**: Enforces `isLoopbackAddress(req.socket.remoteAddress)` (returns `403` for non-loopback requests).
+
+### 8.2 Agent Self-Discovery & CLI `--json`
+- Root `llms.txt` and `skills/axtape/SKILL.md` are shipped in `@axtape/core` (`package.json` `"files"`).
+- `axtape connect`, `axtape init`, `axtape repro`, and `axtape help` all support `--json`, returning deterministic JSON on both success and failure (exit code `0` on success, non-zero on error).
+

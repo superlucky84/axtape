@@ -1,0 +1,86 @@
+# axtape (`@axtape/core`)
+
+> Live Browser & Mobile WebView Pair-Debugger + 2.4 KB Deterministic Flight Recorder for AI Coding Agents.
+> Framework-agnostic (React, Next.js, Vue, Svelte, Vanilla HTML, Lithent).
+
+## Quick Onboarding
+
+Install:
+```bash
+npm install -D @axtape/core
+```
+
+1. Configure Vite (`vite.config.{ts,js,mjs}`, strictly dev-only, 0 B in production `vite build`):
+```bash
+npx @axtape/core init
+npx @axtape/core init --dry-run --json
+```
+
+2. Connect your local AI coding agent's MCP config without clobbering existing servers:
+```bash
+npx @axtape/core connect claude       # .mcp.json (or --global -> ~/.claude.json)
+npx @axtape/core connect cursor       # .cursor/mcp.json (or --global)
+npx @axtape/core connect codex        # ~/.codex/config.toml (or --project)
+npx @axtape/core connect antigravity  # ~/.gemini/antigravity/mcp_config.json
+```
+All `connect` commands support `--dry-run`, `--bridge-url <url>`, `--config <path>`, and `--json`.
+
+## MCP Tools (`npx -y @axtape/core mcp`)
+
+Default bridge URL: `http://127.0.0.1:5173` (override via `--bridge-url` or `AXTAPE_BRIDGE_URL`).
+
+- `axtape_wait_for_tape({ timeoutMs?, sessionId? })` — Hands-free pair debugging: block until the human reproduces the bug in Chrome or a QR-paired mobile WebView and clicks **Send to Agent** on `<axtape-pill>`. Returns `{ timedOut: false, waitedMs, sessionId, tape }` immediately or `{ timedOut: true, waitedMs, activeSessions, suggested_action }`.
+- `axtape_list_sessions()` — List connected desktop Chrome and QR-paired mobile WebView sessions.
+- `axtape_get_latest_tape({ sessionId?, live? })` — Fetch the latest `axtape@1` flight tape (~300 tokens: events, viewport/visualViewport, anomalies, adapterTraces).
+- `axtape_layout_audit({ sessionId? })` — Detect sticky/fixed click occlusion (`CLICK_OCCLUDED`), horizontal overflow (`HORIZONTAL_OVERFLOW`), clipped CTAs (`CLIPPED_INTERACTIVE`), and keyboard-hidden inputs (`FOCUSED_INPUT_HIDDEN_BY_KEYBOARD`).
+- `axtape_scroll_map({ sessionId? })` — List nested scrollable containers (`scrollTop`/`maxScrollTop`) and sticky/fixed overlays.
+- `axtape_inspect_styles({ selector, sessionId? })` — CSS X-ray: box model, flex/grid ancestor chain, stacking-context creators, clipping edges, typography, and WCAG contrast ratio.
+- `axtape_act_and_trace({ action, selector, value?, scrollTop?, settleMs?, sessionId? })` — Run `click | input | scroll | focus` with pre-action hit-test occlusion check, DOM mutation count, network starts, console errors, and `DEAD_CLICK` detection.
+- `axtape_save_tape({ sessionId?, filename?, dir?, live? })` — Save a tape under `.axtape/tapes/<id>.json` for deterministic local replay.
+
+## Anomaly Codes (`axtape@1`)
+
+- `CLICK_OCCLUDED` — Another element (e.g., sticky banner/modal) intercepts pointer hit-test on an interactive target.
+- `FOCUSED_INPUT_HIDDEN_BY_KEYBOARD` — Mobile soft keyboard (`visualViewport`) hides the focused input.
+- `HORIZONTAL_OVERFLOW` — `documentElement.scrollWidth > innerWidth + 1`.
+- `CLIPPED_INTERACTIVE` — Non-scrollable `overflow: hidden|clip` ancestor clips a visible button/link/input.
+- `DEAD_CLICK` — Click produced zero navigation, DOM mutations, or network activity.
+- `HTTP_ERROR` — `fetch` returned HTTP >= 400 or threw a network error.
+- `HANGING_REQUEST` — `fetch` remained unsettled past `hangingRequestMs` (default `10000ms`), path-only with query params redacted.
+- `UNCAUGHT_ERROR` — Uncaught runtime error or unhandled promise rejection.
+
+## Production Flight Recorder (`<= 2.5 KB` Brotli, zero deps)
+
+```ts
+import { createFlightRecorder } from '@axtape/core/recorder';
+
+const recorder = createFlightRecorder({ hangingRequestMs: 10_000 });
+recorder.start();
+const tape = recorder.exportTape('User reported broken checkout');
+```
+
+Strictly write-only (no WebSocket, no eval, no innerHTML) with default PII redaction (input values, emails, JWTs, Bearer tokens, card/phone numbers, query values).
+
+## Deterministic Replay & Regression Export
+
+```bash
+npx @axtape/core repro .axtape/tapes/sample.json \
+  --url http://127.0.0.1:5173 \
+  --screenshot .axtape/repro.png \
+  --export-test tests/repro.spec.ts \
+  --json
+```
+
+Returns `REPRODUCED`, `FIXED`, `DIVERGED`, or `CLEAN` and exports a standalone Playwright `.spec.ts` with zero `@axtape/core` dependency.
+
+## CLI Machine-Readable Mode
+
+Every CLI command supports `--json`:
+- `npx @axtape/core help --json`
+- `npx @axtape/core connect <target> --dry-run --json`
+- `npx @axtape/core init --dry-run --json`
+- `npx @axtape/core repro <tape.json> --json`
+
+## Subpath Exports
+
+`@axtape/core`, `@axtape/core/vite`, `@axtape/core/recorder`, `@axtape/core/mcp`, `@axtape/core/repro`, `@axtape/core/bridge`, `@axtape/core/adapter-lithent`, `@axtape/core/adapter-state-ref`.

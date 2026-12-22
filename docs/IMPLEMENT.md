@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–7 done** — all consolidated review findings remediated; ready for physical iOS `M-2` check & public launch prep.
+> Status: **Phases 1–10 done** — `v0.2.0` (`#6`) DX features implemented, reviewed & remediated (42/42 unit + 10/10 Chrome E2E, `recorder` 2,483 B Brotli).
 
 ---
 
@@ -287,9 +287,119 @@ Files:
 
 ---
 
+## Phase 8 — v0.2 DX: Onboarding CLI (`connect` / `init`), `axtape_wait_for_tape`, `HANGING_REQUEST`, and Self-Discovery: done
+
+Refs: RQ-14, RQ-15, RQ-16, RQ-17, DC-6, DC-7, DC-8, DC-9, M-7, M-8, M-9, M-10
+
+### Entry Criteria
+- Phases 1–7 (`v0.1.0`) passing unit and Chrome E2E suites cleanly.
+- `DC-6`–`DC-9` recorded in `docs/DESIGN.md`.
+
+### Implementation Checklist
+- [x] Add `src/cli/onboarding.ts` implementing `connectAgent()` (`claude`, `codex`, `cursor`, `antigravity` with JSON & section-safe TOML merging, `--dry-run`, `--bridge-url`, `--global`/`--project`, `--config`) and `initViteProject()` (safe `vite.config.{ts,mts,js,mjs,cjs}` detection & 1-line `axtapeVitePlugin()` insertion with `manual_required` fallback).
+- [x] Extend `src/cli/cli.ts` with `connect`, `init`, and universal `--json` support across `connect`, `init`, `repro`, and `help` (including structured JSON errors).
+- [x] Extend `AxtapeBridge` (`src/bridge/index.ts`) with `waitForTape()` and loopback-only `GET /__axtape/tape/wait?timeoutMs=...&sessionId=...` (abort/close cleanup, bounded timeout `[100, 240_000]`, structured timeout payload) and expose `axtape_wait_for_tape` in `src/mcp/index.ts`.
+- [x] Add `HANGING_REQUEST` anomaly code and configurable `hangingRequestMs` (default `10_000ms`, `<= 0` disables) to `LiveObserver` (`src/core/observer.ts`), `axtapeVitePlugin` (`src/vite/index.ts`), and production `createFlightRecorder` (`src/recorder/index.ts`) while staying strictly `<= 2.5 KB` Brotli (measured **2,475 B Brotli**).
+- [x] Fix `LiveObserver.exportTape` anomaly deduplication so distinct `HANGING_REQUEST` / `HTTP_ERROR` / `UNCAUGHT_ERROR` entries without DOM targets are preserved.
+- [x] Ship `llms.txt` and `skills/axtape/SKILL.md` (and publish both in `package.json` `files`), plus update `README.md` and `CHANGELOG.md` for `v0.2.0`.
+
+### Baseline Tests
+- [x] Unit tests for `connectAgent` across all 4 targets (JSON merge, TOML section merge/append, `--dry-run`, malformed JSON safety, invalid `--bridge-url`), `initViteProject` (standard TS/JS/ESM/CJS, idempotency, complex config fallback), and CLI `--json` subcommands (`tests/unit/phase8-v02-dx.test.ts`).
+- [x] Unit tests for `AxtapeBridge.waitForTape` & `axtape_wait_for_tape` (immediate resolution on `tape_push`, structured timeout, concurrent waiters, abort cleanup).
+- [x] Unit tests for `HANGING_REQUEST` in both `LiveObserver` and `createFlightRecorder` (fires after threshold, clears on fast settle, clears on `stop()`, redacts query/path/auth/body, and passes `dist/recorder/recorder.min.js <= 2.5 KB` Brotli gate at **2,475 B**).
+
+### Exit Criteria
+- All four v0.2 DX capabilities work cleanly via CLI, MCP, and browser/recorder APIs with zero regressions on Phases 1–7.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/MANUAL_TEST_CHECKLIST.md` (modified)
+- `docs/REQUIREMENTS.md` (modified)
+- `llms.txt` (added)
+- `package.json` (modified)
+- `skills/axtape/SKILL.md` (added)
+- `src/bridge/index.ts` (modified)
+- `src/cli/cli.ts` (modified)
+- `src/cli/onboarding.ts` (added)
+- `src/core/client-entry.ts` (modified)
+- `src/core/observer.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `src/recorder/index.ts` (modified)
+- `src/vite/index.ts` (modified)
+- `tests/unit/core-and-mcp.test.ts` (modified)
+- `tests/unit/phase8-v02-dx.test.ts` (added)
+
+---
+
+## Phase 9 — v0.2 Test Hardening (Edge Cases, Security & Recorder Budget): done
+
+Refs: RQ-11, RQ-12, RQ-14, RQ-15, RQ-16, RQ-17, DC-6, DC-7, DC-8, DC-9, M-7, M-8, M-9
+
+### Entry Criteria
+- Phase 8 implementation and baseline unit tests passing.
+
+### Implementation Checklist
+- [x] Verify non-loopback requests to `GET /__axtape/tape/wait` are rejected with HTTP 403.
+- [x] Stress-test concurrent `waitForTape` callers, mid-wait abort cleanup, and stale pre-wait tape rejection.
+- [x] Verify `HANGING_REQUEST` redaction with adversarial URLs (tokens in query string, emails in URL path, auth headers, request bodies) in both `LiveObserver` and `createFlightRecorder`, and verify `recorder.min.js` remains **2,475 B Brotli** (`<= 2,560 B`) with zero dev/WebSocket symbols.
+- [x] Verify `axtape init` does not corrupt configs with custom `plugins` variables, comments, or CRLF line endings, and `axtape connect codex` preserves unrelated TOML tables and comments.
+
+### Baseline Tests
+- [x] Dedicated hardening & review-remediation unit suite (`tests/unit/phase8-v02-dx.test.ts` — 15/15 passed; total unit suite: **42/42 passed**).
+
+### Exit Criteria
+- All hardening cases and `doc-driven-reviewer-v1` Critical/Warning remediation regressions pass with zero P0/P1 defects and strict Brotli size gate passing (**2,483 B / 2,560 B**).
+
+Files:
+- `docs/IMPLEMENT.md` (modified)
+- `tests/unit/phase8-v02-dx.test.ts` (modified)
+
+---
+
+## Phase 10 — v0.2 End-to-End Chrome Integration & Review Remediation: done
+
+Refs: RQ-14, RQ-15, RQ-16, RQ-17, DC-6, DC-7, DC-8, DC-9, M-7, M-8, M-9, M-10
+
+### Entry Criteria
+- Phase 9 hardening suite passing.
+
+### Implementation Checklist
+- [x] Add real Chrome E2E test (`tests/browser/e2e-phase8-v02.test.ts`) exercising:
+  - `axtape_wait_for_tape` blocking until a real `<axtape-pill>` `#send` (**Send to Agent**) click arrives from Chrome carrying a redacted `HANGING_REQUEST`.
+  - Real browser stalled `fetch` triggering redacted `HANGING_REQUEST` in both dev `LiveObserver` and production `createFlightRecorder`.
+  - `axtape init` applied to a fresh temporary Vite app, validated with `esbuild.transform` and built cleanly via `vite build` verifying 0 B dev runtime in production output.
+- [x] Remediate all `doc-driven-reviewer-v1` findings (Critical #1 arrow/factory Vite config handling, Critical #2 Codex TOML `[[array_of_tables]]` & quoted headers, Warning #3 comment/dynamic-import handling, Warning #4 MCP stdio error recovery & non-blocking `ping`/`axtape_wait_for_tape` + stdin close abort, Warning #5 pinned-`sessionId` disconnect wakeup, Warning #6 strict CLI flag parser, Warning #7 `esbuild` syntax validation, Warning #8 doc sync, plus Suggestions #9–#12).
+- [x] Verify full `pnpm run test` (build + demo build + strict typecheck + **42/42 unit tests** + **10/10 real Chrome E2E tests**) and `npm pack --dry-run` (confirming `llms.txt` and `skills/axtape/SKILL.md` are packaged in `@axtape/core@0.2.0`).
+
+### Baseline Tests
+- [x] Real Chrome E2E suite (`tests/browser/e2e-phase8-v02.test.ts` — 2/2 passed; total Chrome E2E suite: **10/10 passed**).
+
+### Exit Criteria
+- Full `pnpm run test` passes cleanly, `Files:` blocks are recorded for Phases 8–10, and `Current Handoff` is updated.
+
+Files:
+- `README.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `src/bridge/index.ts` (modified)
+- `src/cli/cli.ts` (modified)
+- `src/cli/onboarding.ts` (modified)
+- `src/core/observer.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `src/recorder/index.ts` (modified)
+- `tests/browser/e2e-phase8-v02.test.ts` (added)
+- `tests/unit/core-and-mcp.test.ts` (modified)
+- `tests/unit/phase8-v02-dx.test.ts` (modified)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–7 complete — all 4 Critical and 8 Warning review findings remediated, unified `axtape` CLI added, 10/10 workspace packages building & typechecking cleanly, **27/27 unit tests + 8/8 real Chrome E2E tests passing**, `axtape/recorder` at **2,356 B Brotli**.
-- **Next step**: Physical iPhone Safari / In-App WebView QR verification (`M-2` in `docs/MANUAL_TEST_CHECKLIST.md`), final pre-release check, and optional npm publish + public repository launch (`v0.2` backlog: Next.js App Router example & WebKit CI matrix).
+- **Completed**: Phases 1–10 complete (`v0.2.0` / issue `#6`) on branch `feat/v0.2-dx` with all `doc-driven-reviewer-v1` Critical/Warning findings remediated and verified (`pnpm run build:all`, `pnpm run typecheck`, **42/42 unit tests**, **10/10 real Chrome E2E tests**, `recorder.min.js` at **2,483 B Brotli** `<= 2,560 B`, `npm pack --dry-run` verified).
+- **Next step**: Merge `feat/v0.2-dx` PR for `axtape #6`, then proceed with `lithent #182` and `lithent #179`.
 - **Blockers**: None.
-- **Latest commit**: Phase 7 review remediation commit on `main` (see `git log -1`).
+- **Latest commit**: Committed on `feat/v0.2-dx` (see `git log -1`).
+

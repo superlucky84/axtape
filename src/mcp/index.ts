@@ -111,6 +111,24 @@ export const AXTAPE_MCP_TOOLS: McpToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'axtape_wait_for_tape',
+    description:
+      'Hands-free pair debugging: block until the human reproduces the bug in Chrome or a mobile WebView and clicks "Send to Agent" on <axtape-pill>, returning the fresh axtape@1 tape immediately or a structured timeout payload.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        timeoutMs: {
+          type: 'number',
+          description: 'Max wait time in milliseconds (default 60000, range 100..240000).',
+        },
+        sessionId: {
+          type: 'string',
+          description: 'Optional session ID filter. Omit to accept the next tape pushed from any connected tab or mobile WebView.',
+        },
+      },
+    },
+  },
 ];
 
 export interface AxtapeMcpServerOptions {
@@ -156,12 +174,16 @@ export class AxtapeMcpHandler {
     }
   }
 
-  async callTool(name: string, args: Record<string, unknown> = {}): Promise<{ isError: boolean; payload: unknown }> {
+  async callTool(
+    name: string,
+    args: Record<string, unknown> = {},
+    signal?: AbortSignal,
+  ): Promise<{ isError: boolean; payload: unknown }> {
     const sessionId = typeof args.sessionId === 'string' ? args.sessionId : undefined;
 
     switch (name) {
       case 'axtape_list_sessions': {
-        const res = await this.bridgeFetch('/sessions');
+        const res = await this.bridgeFetch('/sessions', { signal });
         return { isError: !res.ok, payload: res.data };
       }
       case 'axtape_get_latest_tape': {
@@ -169,12 +191,13 @@ export class AxtapeMcpHandler {
         if (sessionId) qs.set('sessionId', sessionId);
         if (args.live) qs.set('live', '1');
         const suffix = qs.toString() ? `?${qs.toString()}` : '';
-        const res = await this.bridgeFetch(`/tape/latest${suffix}`);
+        const res = await this.bridgeFetch(`/tape/latest${suffix}`, { signal });
         return { isError: !res.ok, payload: res.data };
       }
       case 'axtape_layout_audit': {
         const res = await this.bridgeFetch('/rpc', {
           method: 'POST',
+          signal,
           body: JSON.stringify({ sessionId, method: 'layout_audit', params: {} }),
         });
         return {
@@ -185,6 +208,7 @@ export class AxtapeMcpHandler {
       case 'axtape_scroll_map': {
         const res = await this.bridgeFetch('/rpc', {
           method: 'POST',
+          signal,
           body: JSON.stringify({ sessionId, method: 'scroll_map', params: {} }),
         });
         return {
@@ -207,6 +231,7 @@ export class AxtapeMcpHandler {
         }
         const res = await this.bridgeFetch('/rpc', {
           method: 'POST',
+          signal,
           body: JSON.stringify({
             sessionId,
             method: 'inspect_styles',
@@ -233,6 +258,7 @@ export class AxtapeMcpHandler {
         }
         const res = await this.bridgeFetch('/rpc', {
           method: 'POST',
+          signal,
           body: JSON.stringify({
             sessionId,
             method: 'act_and_trace',
@@ -253,6 +279,7 @@ export class AxtapeMcpHandler {
       case 'axtape_save_tape': {
         const res = await this.bridgeFetch('/tape/save', {
           method: 'POST',
+          signal,
           body: JSON.stringify({
             sessionId,
             filename: args.filename,
@@ -260,6 +287,16 @@ export class AxtapeMcpHandler {
             live: Boolean(args.live),
           }),
         });
+        return { isError: !res.ok, payload: res.data };
+      }
+      case 'axtape_wait_for_tape': {
+        const qs = new URLSearchParams();
+        if (sessionId) qs.set('sessionId', sessionId);
+        if (typeof args.timeoutMs === 'number' && Number.isFinite(args.timeoutMs)) {
+          qs.set('timeoutMs', String(Math.round(args.timeoutMs)));
+        }
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+        const res = await this.bridgeFetch(`/tape/wait${suffix}`, { signal });
         return { isError: !res.ok, payload: res.data };
       }
       default:
@@ -276,7 +313,7 @@ export class AxtapeMcpHandler {
     }
   }
 
-  async handleJsonRpc(req: JsonRpcRequest): Promise<JsonRpcResponse | null> {
+  async handleJsonRpc(req: JsonRpcRequest, signal?: AbortSignal): Promise<JsonRpcResponse | null> {
     if (req.method === 'notifications/initialized') {
       return null;
     }
@@ -290,7 +327,7 @@ export class AxtapeMcpHandler {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'axtape-mcp', version: '0.1.0' },
+          serverInfo: { name: 'axtape-mcp', version: '0.2.0' },
         },
       };
     }
@@ -306,7 +343,7 @@ export class AxtapeMcpHandler {
     if (req.method === 'tools/call') {
       const name = String(req.params?.name ?? '');
       const args = (req.params?.arguments as Record<string, unknown> | undefined) ?? {};
-      const { isError, payload } = await this.callTool(name, args);
+      const { isError, payload } = await this.callTool(name, args, signal);
       return {
         jsonrpc: '2.0',
         id,

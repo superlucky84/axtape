@@ -39,6 +39,14 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 - **RQ-9 (Optional Tier-2 Deep Adapters)**: `axtape` MUST define a clean adapter extension interface so framework-specific packages (`axtape/adapter-lithent`, `axtape/adapter-state-ref`) can enrich tapes with scheduler-idle `waitForStable()`, causal render traces, and path-level state write journals without bloating the universal core.
 - **RQ-10 (Flagship Before/After Showcase)**: Before public launch, the repository MUST include a runnable **React 19 + Vite** showcase app (`examples/react-checkout-demo`; Next.js App Router example deferred to `v0.2`) demonstrating the 30-second viral workflow (mobile/viewport occlusion bug → Live Pair-Debug → 1-turn AI fix → `axtape repro` Playwright regression test) with measurable token and turn-count comparison against raw DOM/Playwright snapshots.
 
+### v0.2 Developer Experience & Agent Self-Discovery (`#6`)
+- **RQ-14 (One-Command Onboarding — `axtape connect` & `axtape init`)**:
+  - `npx @axtape/core connect <claude|codex|cursor|antigravity>` MUST register the `axtape` stdio MCP server (`npx -y @axtape/core mcp`) cleanly in the target agent's configuration file without clobbering existing MCP servers or unrelated config keys, supporting `--dry-run` preview, `--bridge-url <url>` override, `--global` / `--project` scope flags, and `--config <path>`.
+  - `npx @axtape/core init` MUST detect Vite (`vite.config.{ts,mts,js,mjs,cjs}`) and `package.json`, and either apply the 1-line `axtapeVitePlugin()` setup cleanly (when unambiguous and `--dry-run` is not set) or safely fall back to printing the exact setup snippet without corrupting complex or already-configured Vite files.
+- **RQ-15 (Hands-Free Pair Debugging — `axtape_wait_for_tape`)**: `AxtapeBridge` MUST expose a loopback-only blocking long-poll endpoint (`GET /__axtape/tape/wait?timeoutMs=...`) and `@axtape/core/mcp` MUST expose `axtape_wait_for_tape` so an agent can wait for the next human-triggered **Send to Agent** push (`tape_push`) from desktop Chrome or a QR-paired mobile WebView, resolving immediately on arrival and returning a structured non-fatal timeout payload when `timeoutMs` elapses.
+- **RQ-16 (Silent Failure Detection — `HANGING_REQUEST`)**: Both `LiveObserver` and production `@axtape/core/recorder` MUST track pending `fetch` calls and emit a `HANGING_REQUEST` anomaly when a request remains unsettled past a configurable threshold (default `10_000ms`, `<= 0` to disable), redacting query strings and never capturing request bodies or auth headers, while keeping `dist/recorder/recorder.min.js` strictly **<= 2.5 KB Brotli**.
+- **RQ-17 (Agent Self-Discovery & Machine-Readable CLI)**: The package MUST ship a concise `llms.txt` and `skills/axtape/SKILL.md` documenting `axtape` workflows and tool contracts, and all CLI subcommands (`connect`, `init`, `repro`, `help`) MUST support `--json` structured output (including structured errors).
+
 ---
 
 ## 3. Non-Functional Constraints
@@ -49,7 +57,7 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 
 ---
 
-## 4. Non-Goals (v1)
+## 4. Non-Goals (v1 / v0.2)
 
 - Replacing Playwright as a general-purpose browser automation engine (axtape complements Playwright and exports Playwright tests).
 - Building a hosted SaaS cloud backend, user accounts, or paid video session-replay storage (tapes are portable local JSON files; optional upload hooks are user-supplied).
@@ -60,5 +68,6 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 
 ## 5. Open Questions (`TBD`)
 
-- **RQ-TBD-1**: Should the primary launch distribution be a single unscoped `axtape` meta-package (`npx axtape`, `import { axtape } from 'axtape/vite'`, `import { createRecorder } from 'axtape/recorder'`) or scoped `@axtape/*` packages? (Tracked in `DESIGN.md` `DC-1`.)
-- **RQ-TBD-2**: Exact tunnel strategy for QR pairing when corporate Wi-Fi blocks LAN device-to-device traffic (`--lan` local IP first vs. optional Cloudflare Quick Tunnel / Tailscale detection). (Tracked in `DESIGN.md` `DC-4`.)
+- All v0.1 open questions (`RQ-TBD-1` -> `DC-3`, `RQ-TBD-2` -> `DC-4`) are closed in `docs/DESIGN.md`.
+- v0.2 design decisions are tracked in `docs/DESIGN.md` (`DC-6`–`DC-9`).
+

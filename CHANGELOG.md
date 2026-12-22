@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 (2026-12-22)
+
+Developer Experience (DX) & Agent Self-Discovery milestone (#6).
+
+### Highlights
+- **One-Command Onboarding (`axtape connect` & `axtape init`)**:
+  - `npx @axtape/core connect <claude|codex|cursor|antigravity>` cleanly merges `axtape` MCP config (JSON or section-safe Codex TOML) without clobbering existing servers, supporting `--dry-run`, `--bridge-url`, `--global`/`--project`, `--config`, and `--json`.
+  - `npx @axtape/core init` detects `package.json` and `vite.config.{ts,mts,js,mjs,cjs}`, safely applying the 1-line `axtapeVitePlugin()` setup or falling back to `manual_required` with an exact snippet on dynamic configs.
+- **Hands-Free Pair Debugging (`axtape_wait_for_tape`)**: Loopback-only blocking long-poll endpoint (`GET /__axtape/tape/wait?timeoutMs=...`) on `AxtapeBridge` and `axtape_wait_for_tape` MCP tool resolving immediately when `<axtape-pill>` pushes a fresh tape (or returning a structured timeout payload).
+- **Silent Failure Detection (`HANGING_REQUEST`)**: Configurable `hangingRequestMs` (default `10_000ms`) in both dev `LiveObserver` and production `@axtape/core/recorder` (strictly `<= 2.5 KB` Brotli) with query/PII redaction and zero request-body/auth-header leakage.
+- **Agent Self-Discovery & CLI `--json`**: Added `llms.txt`, `skills/axtape/SKILL.md`, and universal `--json` output across `connect`, `init`, `repro`, and `help`.
+
 ## 0.1.0 (2026-12-19)
 
 Initial public-ready release of **axtape** — Live Browser & Mobile WebView Pair-Debugger + 2.3 KB Deterministic Flight Recorder for AI Coding Agents.
