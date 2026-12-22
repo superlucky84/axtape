@@ -4,7 +4,7 @@
 
 Works with **any web app** — React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, and Lithent.
 
-> Status: **`v0.3.0`** — single scoped npm package (`@axtape/core`) shipping a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
+> Status: **`v0.3.1`** — single scoped npm package (`@axtape/core`) shipping one-line agent self-onboarding (`npx -y @axtape/core agents help`), a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
 
 ---
 
@@ -30,6 +30,14 @@ AI coding agents can write 500 lines of frontend code in 30 seconds, yet still s
 ---
 
 ## Quick Start (15 Seconds)
+
+### Fastest: Let Your AI Agent Set Everything Up Automatically
+
+Paste this into Claude Code, Codex CLI, Cursor, or Antigravity:
+
+> **Run `npx -y @axtape/core agents help` and follow the steps to set up axtape for me.**
+
+`agents help` prints an LLM-ready runbook (or structured JSON with `--json`) with resolved package paths so your agent automatically registers the MCP server, installs `SKILL.md`, copies the Chrome extension to `~/.axtape/extension`, and tells you the single 10-second `chrome://extensions` Load Unpacked step.
 
 ### Path A: Zero-Install Chrome Extension (Zero app code or dependency changes)
 
@@ -141,7 +149,7 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 | Path | Role |
 | --- | --- |
-| `@axtape/core` (`bin: axtape`) | Core `axtape@1` types/probes/Element Pin + unified CLI (`bridge`, `extension-path`, `connect`, `init`, `mcp`, `repro`, `help`, `--json`) |
+| `@axtape/core` (`bin: axtape`) | Core `axtape@1` types/probes/Element Pin + unified CLI (`agents help`, `bridge`, `extension-path`, `connect`, `init`, `mcp`, `repro`, `help`, `--json`) |
 | `dist/extension/` (`axtape extension-path`) | Zero-install MV3 Chrome extension (`activeTab` default, opt-in per-origin `document_start` auto-attach, CSP-safe background relay) |
 | `@axtape/core/vite` | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod, auto-enables `server.host` when `remote: true`) |
 | `@axtape/core/recorder` | Zero-dep `<= 2.5 KB` Brotli write-only production flight recorder (with `HANGING_REQUEST` detection) |
@@ -173,7 +181,7 @@ AXTAPE_LAN=1 pnpm --filter react-checkout-demo dev
 ## Documentation (Doc-Driven Development)
 
 - Requirements & constraints: [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md)
-- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-14`): [`docs/DESIGN.md`](./docs/DESIGN.md)
+- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-15`): [`docs/DESIGN.md`](./docs/DESIGN.md)
 - Phased implementation plan & handoff: [`docs/IMPLEMENT.md`](./docs/IMPLEMENT.md)
 - Release manual verification checklist: [`docs/MANUAL_TEST_CHECKLIST.md`](./docs/MANUAL_TEST_CHECKLIST.md)
 - Release notes: [`CHANGELOG.md`](./CHANGELOG.md)

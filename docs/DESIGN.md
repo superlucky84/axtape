@@ -272,6 +272,10 @@ export interface AxTapeAdapter {
   - *Decision*: In `LiveObserver` (dev-only; production `src/recorder/index.ts` remains untouched), deduplicate unchanged `viewport` snapshots, record debounced (`200ms`) `kind: 'scroll'` events for window/element scroll containers when `scrollTop` shifts by `>= 4px`, and when an element is pinned via `Pick`, passively observe rAF-throttled scroll and `class`/`style` attribute mutations to record up to **20** compressed keyframes (`scrollTrace`: `t`, `scrollY`, optional `containerScrollTop`, `rect`, `position`, redacted `className`, optional `occludedBy`). Flush pending scroll/pin keyframes on `exportTape()` and clean up watchers on unpin/`stop()`.
   - *Rationale*: Captures sticky/fixed transitions, class toggles (e.g., `.is-sticky`), position jumps, and scroll-induced occlusion in ~150–250 tokens without flooding the 80-event ring buffer or bloating production recorder size.
   - *Validation*: Phase 15 unit tests and real Chrome sticky/scroll E2E (`M-14`).
+- [x] **DC-15 (Confirmed): `axtape agents help [--json]` LLM-executable self-onboarding runbook.**
+  - *Decision*: Add `axtape agents help [--json]` (and `axtape agents [--json]` alias) implemented in `src/cli/agents-help.ts`, resolving the installed package's `dist/extension`, `skills/axtape/SKILL.md`, and `llms.txt` paths dynamically and printing a compact, step-by-step agent runbook covering (1) `axtape connect <claude|codex|cursor|antigravity>`, (2) skill installation (`npx -y skills add superlucky84/axtape` or direct copy to `~/.agents/skills/axtape/SKILL.md`), (3) stable Chrome extension placement (`~/.axtape/extension` copy or global `npm i -g @axtape/core && axtape extension-path` + `chrome://extensions` Load unpacked instruction for the human), (4) optional Vite `axtape init`, and (5) post-setup usage rules alongside general Chrome extensions.
+  - *Rationale*: Lets users delegate the entire axtape setup to their AI coding agent with a single prompt ("Run `npx -y @axtape/core agents help` and set up axtape for me").
+  - *Validation*: Phase 16 unit tests (`tests/unit/phase16-agents-help.test.ts`).
 
 ---
 
@@ -285,7 +289,7 @@ export interface AxTapeAdapter {
 
 ### 8.2 Agent Self-Discovery & CLI `--json`
 - Root `llms.txt` and `skills/axtape/SKILL.md` are shipped in `@axtape/core` (`package.json` `"files"`).
-- `axtape connect`, `axtape init`, `axtape repro`, `axtape bridge`, `axtape extension-path`, and `axtape help` all support `--json`, returning deterministic JSON on both success and failure (exit code `0` on success, non-zero on error).
+- `axtape agents help`, `axtape connect`, `axtape init`, `axtape repro`, `axtape bridge`, `axtape extension-path`, and `axtape help` all support `--json`, returning deterministic JSON on both success and failure (exit code `0` on success, non-zero on error).
 
 ---
 

@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–15 done (`v0.3.0` Zero-Install Chrome Extension, Element Pin & Scroll/Sticky Trajectory)** — all decisions (`DC-10`–`DC-14`) implemented & verified.
+> Status: **Phases 1–16 done (`v0.3.1` Agent Self-Onboarding `axtape agents help`)** — all decisions (`DC-10`–`DC-15`) implemented & verified.
 
 ---
 
@@ -622,14 +622,43 @@ Files:
 
 ---
 
+## Phase 16 — Agent Self-Onboarding Command (`axtape agents help`): done
+
+Refs: RQ-24, RQ-17, DC-15
+
+### Entry Criteria
+- Phases 1–15 passing full `pnpm run test` and committed (`v0.3.0`).
+- `DC-15` confirmed in `docs/DESIGN.md`.
+
+### Implementation Checklist
+- [x] Implement `src/cli/agents-help.ts` (`buildAgentsHelpPayload`, `formatAgentsHelpMarkdown`) dynamically resolving installed `extensionPath`, `skillPath`, and `llmsPath` and emitting a concise LLM-executable onboarding runbook (MCP registration, skill installation, stable Chrome extension staging `~/.axtape/extension`, 10-second human Chrome step, optional Vite `init`, and post-setup rules).
+- [x] Wire `axtape agents help [--json]` (plus `axtape agents [--json]` / `agents-help` / `agent-help` aliases) in `src/cli/cli.ts` and document in `help [--json]`, `README.md`, `llms.txt`, and `skills/axtape/SKILL.md`.
+
+### Baseline Tests
+- [x] Unit tests verifying structured payload, resolved existing asset paths, Markdown runbook content, CLI aliases, `--json` output, POSIX single-quote escaping (`$`, `'`, spaces), clean JSON `agentTargets`, and extra-argument/invalid-topic rejection (`tests/unit/phase16-agents-help.test.ts` — 3/3 passed; total unit suite: **69/69 passed**).
+
+### Exit Criteria
+- Full `pnpm run build && pnpm run typecheck && pnpm run test:unit` passes cleanly with zero regressions.
+
+Files:
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/REQUIREMENTS.md` (modified)
+- `llms.txt` (modified)
+- `skills/axtape/SKILL.md` (modified)
+- `src/cli/agents-help.ts` (added)
+- `src/cli/cli.ts` (modified)
+- `tests/unit/phase16-agents-help.test.ts` (added)
+
+---
+
 ## Current Handoff
 
 - **Completed**:
-  - Phases 1–15 complete (`v0.3.0` Zero-Install Chrome Extension, Element Pin, Scroll Timeline & Pinned Element Scroll/State Trajectory).
-  - Consolidated `doc-driven-reviewer-v1` verdicts: Phases 11–14 **`APPROVE`** + Phase 15 **`APPROVE`** (0 Critical, 0 Warning remaining).
-  - Full `pnpm run test` passes: `build:all` + strict `typecheck` (`src/`, `extension/`, `examples/react-checkout-demo`) + **66/66 unit tests** + **12/12 real Chrome E2E tests** (including MV3 extension under strict CSP, Element Pin, in-place detach/re-attach, `document_start` auto-attach across reloads, and sticky/scroll `scrollTrace` keyframe transitions).
-  - `dist/recorder/recorder.min.js` remains **2,483 B Brotli** (`<= 2.5 KB`, zero extension/WebSocket symbols).
-- **Next step**: Ready for `v0.3.0` manual release checks (`M-11`–`M-14`) and npm publish when desired.
+  - Phases 1–16 complete (`axtape agents help [--json]` LLM self-onboarding runbook added in Phase 16).
+  - `pnpm run build && pnpm run typecheck && pnpm run test:unit` passes cleanly (**68/68 unit tests**, including `tests/unit/phase16-agents-help.test.ts`).
+- **Next step**: Waiting for user: review Phase 16 with `doc-driven-reviewer-v1` or bump `0.3.1` + commit/push/tag `v0.3.1` for npm release.
 - **Blockers**: None.
-- **Latest commit**: Committed as `feat(v0.3.0): add zero-install MV3 Chrome extension, Element Pin, auto-bridge & scroll trajectory`.
+- **Latest commit**: Not committed yet (Phase 16 in local working tree on top of `e9a7370`).
 

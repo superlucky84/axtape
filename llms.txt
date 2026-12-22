@@ -12,6 +12,13 @@ Use `axtape` alongside general Chrome automation extensions (Claude in Chrome, C
 
 ## Quick Onboarding
 
+### Self-Onboarding Runbook for AI Agents (1 Prompt)
+```bash
+npx -y @axtape/core agents help
+npx -y @axtape/core agents help --json
+```
+Prints exact agent steps and resolved package paths (`extensionPath`, `skillPath`, `llmsPath`) so any AI agent can register MCP (`connect`), install `SKILL.md`, and stage `~/.axtape/extension` autonomously.
+
 ### Option A: Zero-Install Chrome Extension (Works on ANY page — zero app code changes)
 
 1. Locate the packaged unpacked MV3 extension and load it in `chrome://extensions` (Developer mode → Load unpacked):
@@ -40,7 +47,7 @@ npx @axtape/core init
 npx @axtape/core init --dry-run --json
 ```
 
-All `connect`, `init`, `bridge`, `extension-path`, `repro`, and `help` commands support `--json`.
+All `agents help`, `connect`, `init`, `bridge`, `extension-path`, `repro`, and `help` commands support `--json`.
 
 ## MCP Tools (`npx -y @axtape/core mcp`)
 
@@ -107,6 +114,7 @@ Returns `REPRODUCED`, `FIXED`, `DIVERGED`, or `CLEAN` and exports a standalone P
 ## CLI Machine-Readable Mode
 
 Every CLI command supports `--json`:
+- `npx @axtape/core agents help --json`
 - `npx @axtape/core help --json`
 - `npx @axtape/core bridge --port 4848 --json`
 - `npx @axtape/core extension-path --json`

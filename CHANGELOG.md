@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1 (2026-12-22)
+
+One-line agent self-onboarding.
+
+### Highlights
+- **`axtape agents help [--json]`** (aliases: `axtape agents`, `axtape agents-help`, `axtape agent-help`): prints a runbook that an AI coding agent (Claude Code, Codex CLI, Cursor, Antigravity) can follow to finish setup by itself, resolving the installed package's real `extensionPath`, `skillPath`, and `llmsPath`:
+  1. Register the MCP server (`axtape connect <agent>`).
+  2. Install the `skills/axtape/SKILL.md` skill (`npx -y skills add superlucky84/axtape` or copy).
+  3. Copy the unpacked extension to the stable path `~/.axtape/extension/`.
+  4. Tell the human to load it via `chrome://extensions` → **Load unpacked**.
+  5. Optionally run `axtape init` for the Vite plugin.
+- Shell-safe POSIX single-quoting for emitted `cp` paths, runnable `agentTargets` commands in `--json` mode (no trailing comments), and `INVALID_INPUT` errors for extra positional arguments.
+- Updated `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and docs (`RQ-24`, `DC-15`).
+
 ## 0.3.0 (2026-12-22)
 
 Zero-Install MV3 Chrome Extension & Element Pin milestone.

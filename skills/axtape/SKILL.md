@@ -17,6 +17,12 @@ Use `axtape` whenever a user is debugging a live web page, SSR/CMS page, or mobi
 
 ## 1. First-Time Setup (15 seconds)
 
+Need the full agent self-onboarding runbook with resolved local package paths (`extensionPath`, `skillPath`, `llmsPath`)?
+```bash
+npx -y @axtape/core agents help
+npx -y @axtape/core agents help --json
+```
+
 ### Zero-Install Chrome Extension (Any web app, HTTPS/strict CSP, zero repo edits)
 ```bash
 # Locate unpacked extension folder for chrome://extensions -> Load unpacked

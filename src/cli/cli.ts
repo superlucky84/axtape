@@ -18,6 +18,7 @@ import {
   initViteProject,
   isAgentTarget,
 } from './onboarding.js';
+import { buildAgentsHelpPayload, formatAgentsHelpMarkdown } from './agents-help.js';
 
 const [, , subcommand, ...rest] = process.argv;
 const CLI_VERSION = AXTAPE_BRIDGE_VERSION;
@@ -88,6 +89,11 @@ const HELP_PAYLOAD = {
   description: 'Live Browser/WebView Pair-Debugger & 2.4KB Deterministic Flight Recorder CLI',
   commands: [
     {
+      name: 'agents help',
+      usage: 'axtape agents help [--json]',
+      description: 'Print an LLM-ready self-onboarding runbook so an AI coding agent can install MCP, SKILL.md, and the Chrome extension automatically.',
+    },
+    {
       name: 'connect',
       usage:
         'axtape connect <claude|codex|cursor|antigravity> [--dry-run] [--bridge-url <url>] [--global|--project] [--config <path>] [--json]',
@@ -135,6 +141,9 @@ function printHelp(jsonMode: boolean): void {
   console.log(`axtape v${CLI_VERSION} — ${HELP_PAYLOAD.description}
 
 Commands:
+  axtape agents help [--json]
+      Print an LLM-ready self-onboarding runbook so an AI coding agent can install MCP, SKILL.md, and the Chrome extension automatically.
+
   axtape connect <claude|codex|cursor|antigravity> [--dry-run] [--bridge-url <url>] [--global|--project] [--config <path>] [--json]
       Register axtape MCP server in the target coding agent config without clobbering existing servers.
 
@@ -194,7 +203,46 @@ if (
   process.exit(0);
 }
 
-if (subcommand === 'connect') {
+if (subcommand === 'agents' || subcommand === 'agents-help' || subcommand === 'agent-help') {
+  let parsed: ParsedArgs;
+  try {
+    parsed = parseCliArgs(rest, new Set([]), new Set(['--json', '-h', '--help']));
+  } catch (err) {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      err instanceof Error ? err.message : String(err),
+      'Usage: axtape agents help [--json]',
+    );
+  }
+
+  const maxPositionals = subcommand === 'agents' ? 1 : 0;
+  if (parsed.positionals.length > maxPositionals) {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      `Unexpected extra argument "${parsed.positionals[maxPositionals]}".`,
+      'Usage: axtape agents help [--json]',
+    );
+  }
+  const topic = parsed.positionals[0]?.toLowerCase();
+  if (subcommand === 'agents' && topic && topic !== 'help') {
+    failCli(
+      jsonMode,
+      'INVALID_INPUT',
+      `Unknown agents topic "${topic}". Supported: help.`,
+      'Usage: axtape agents help [--json]',
+    );
+  }
+
+  const payload = buildAgentsHelpPayload(CLI_VERSION);
+  if (jsonMode) {
+    console.log(JSON.stringify(payload, null, 2));
+  } else {
+    console.log(formatAgentsHelpMarkdown(payload));
+  }
+  process.exit(0);
+} else if (subcommand === 'connect') {
   let parsed: ParsedArgs;
   try {
     parsed = parseCliArgs(
