@@ -741,13 +741,13 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - [x] Keep the page of a hash router in recorded URLs and in the replay, which the Lithent side needs for `createHashRouter`.
 - [x] Undo 25 key lines of the replay one by one: every fault makes a test fail.
 - [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
-- [x] Review with `doc-driven-reviewer-v1`, once at the end together with the Lithent side, as the user asked. Fix all of its findings (3 critical, 12 warnings, 4 suggestions) with a real Chrome test for each behavior (`tests/browser/e2e-phase19-replay-accuracy.test.ts`, 24 tests): a request takes only an entry that can be its own, waits end in time, tokens behind a hash route are dropped, service workers are noticed, and the exported test agrees with the replay in 9 flows before and after a fix.
+- [x] Review with `doc-driven-reviewer-v1`, once at the end together with the Lithent side, as the user asked. Fix all of its findings (3 critical, 12 warnings, 4 suggestions) with a real Chrome test for each behavior (`tests/browser/e2e-phase19-replay-accuracy.test.ts`, 25 tests): a request takes only an entry that can be its own, waits end in time, tokens behind a hash route are dropped, service workers are noticed, and the exported test agrees with the replay in 9 flows before and after a fix.
 - [x] Let the tests decide when the server answers, so that no recording depends on the speed of the machine.
 - [x] Undo 39 key lines of these fixes one by one: every fault makes a test fail.
 - [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
 
 ### Baseline Tests
-- [x] **116/116 unit** and **72/72 Chrome** tests pass.
+- [x] **116/116 unit** and **73/73 Chrome** tests pass.
 
 ### Exit Criteria
 - npm `latest` is `0.4.0` and the race experiment passes with it.

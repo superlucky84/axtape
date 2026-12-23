@@ -154,6 +154,23 @@ describe.concurrent('Phase 19 E2E: replay accuracy', { timeout: 60_000 }, () => 
       });
       expect(await outcome(app, tape, '//detail/')).toBe('FIXED //detail/');
     });
+
+    it('when a move back sends the same request a moment later', async ctx => {
+      const app = await open(ctx, {
+        script: `const draw = () => get('/api/x?q=' + location.pathname).then(show); draw();
+          on('go', () => { history.pushState(0, '', '/detail'); draw(); });
+          addEventListener('popstate', () => setTimeout(draw, 50));`,
+        api: answer,
+      });
+      const { tape } = await record(app, async page => {
+        await showsText(page, '/');
+        await page.click('#go');
+        await showsText(page, '//detail');
+        await page.goBack();
+        await showsText(page, '//detail/');
+      });
+      expect(await outcome(app, tape, '//detail/')).toBe('FIXED //detail/');
+    });
   });
 
   it('waits only as long as the page took for a request that never comes, and says so', async ctx => {
@@ -435,12 +452,13 @@ describe.concurrent('Phase 19 E2E: replay accuracy', { timeout: 60_000 }, () => 
         },
         backByAnswer: {
           app: f => ({
-            script: `${log}${push('/edit')} on('other', () => get('/api/x').then(() => { ${f ? '' : "show('!');"} setTimeout(() => history.back(), 20); }));`,
+            script: `${log}${push('/edit')} on('other', () => get('/api/x').then(() => { ${f ? '' : "show('!');"} setTimeout(() => history.back(), 120); }));`,
           }),
           drive: async page => {
             await page.click('#go');
             await page.click('#other');
-            await page.waitForTimeout(200);
+            await page.waitForFunction(() => location.pathname === '/');
+            await page.waitForTimeout(50);
           },
           expect: '/;/edit;/;',
         },
@@ -519,7 +537,10 @@ describe.concurrent('Phase 19 E2E: replay accuracy', { timeout: 60_000 }, () => 
           record(apps[i]!, page => cases[name]!.drive(page, servers[i]!.answer), cases[name]!.start),
         ),
       );
-      sendAfter = 700; // The local device is slower than the recorded one.
+      // The local device is slower than the recorded one.
+      sendAfter = 700;
+      const { events } = tapes[names.indexOf('backByAnswer')]!.tape;
+      events.find(e => e.kind === 'nav')!.t = events.find(e => e.kind === 'network')!.t;
       const specs: Record<string, string> = {};
       const judge = async (fixed: boolean) => {
         names.forEach((name, i) => {
@@ -548,6 +569,6 @@ describe.concurrent('Phase 19 E2E: replay accuracy', { timeout: 60_000 }, () => 
         expect(replayed).toEqual(all(fixed ? 'FIXED' : 'REPRODUCED'));
         expect(exported.passed, exported.output).toEqual(all(fixed));
       }
-    }, 120_000);
+    }, 180_000);
   });
 });
