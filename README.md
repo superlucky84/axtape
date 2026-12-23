@@ -1,6 +1,6 @@
 # axtape
 
-**Live Browser & Mobile WebView Pair-Debugger + Zero-Install Chrome Extension (Element Pin) + 2.4 KB Deterministic Flight Recorder for AI Coding Agents.**
+**Live Browser & Mobile WebView Pair-Debugger + Zero-Install Chrome Extension (Element Pin) + 2.5 KB Deterministic Flight Recorder for AI Coding Agents.**
 
 Works with **any web app** — React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, and Lithent.
 
@@ -116,6 +116,8 @@ const tape = recorder.exportTape('Checkout button unresponsive');
 ```
 
 ### Replay Deterministically & Export a Standalone Playwright Regression Test
+
+`repro` needs Chrome and `playwright-core` in your project (`npm install -D playwright-core`). No other command does.
 
 ```bash
 npx @axtape/core repro .axtape/tapes/react-checkout.json \

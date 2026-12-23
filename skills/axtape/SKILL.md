@@ -67,7 +67,7 @@ Never hand-edit a user's MCP config when `axtape connect` can merge it safely wi
 
 1. Persist the bug tape before fixing (or use a tape exported from `@axtape/core/recorder`):
    - MCP: `axtape_save_tape({ filename: "bug-case.json" })`
-2. Reproduce before the fix and verify after the fix:
+2. Reproduce before the fix and verify after the fix. `repro` needs Chrome and `playwright-core` in the project (`npm install -D playwright-core`):
    ```bash
    npx @axtape/core repro .axtape/tapes/bug-case.json \
      --url http://127.0.0.1:5173 \

@@ -744,10 +744,11 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - [x] Review with `doc-driven-reviewer-v1`, once at the end together with the Lithent side, as the user asked. Fix all of its findings (3 critical, 12 warnings, 4 suggestions) with a real Chrome test for each behavior (`tests/browser/e2e-phase19-replay-accuracy.test.ts`, 25 tests): a request takes only an entry that can be its own, waits end in time, tokens behind a hash route are dropped, service workers are noticed, and the exported test agrees with the replay in 9 flows before and after a fix.
 - [x] Let the tests decide when the server answers, so that no recording depends on the speed of the machine.
 - [x] Undo 39 key lines of these fixes one by one: every fault makes a test fail.
+- [x] Load `playwright-core` only for a replay. Before, every `npx @axtape/core` command failed where this optional peer was missing, also in 0.3.1. Found by installing the packed 0.4.0 in an empty project (`tests/unit/phase19-optional-playwright.test.ts`).
 - [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
 
 ### Baseline Tests
-- [x] **116/116 unit** and **73/73 Chrome** tests pass.
+- [x] **118/118 unit** and **73/73 Chrome** tests pass.
 
 ### Exit Criteria
 - npm `latest` is `0.4.0` and the race experiment passes with it.
@@ -783,6 +784,7 @@ Files:
 - `tests/unit/phase13-v03-hardening.test.ts` (modified)
 - `tests/unit/phase17-tape-origin.test.ts` (modified)
 - `tests/unit/phase18-race-replay.test.ts` (modified)
+- `tests/unit/phase19-optional-playwright.test.ts` (added)
 - `tests/unit/phase3-recorder.test.ts` (modified)
 
 ---
@@ -790,6 +792,6 @@ Files:
 ## Current Handoff
 
 - **Completed**: Phases 1–18, and Phase 19 except for the release. The branch is reviewed and the findings are fixed. `v0.3.1` is on npm.
-- **Next step**: The pull request, the merge, and the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
+- **Next step**: Pull request 8 is merged. The fix for `npx` without `playwright-core` needs its own pull request, then the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.

@@ -87,7 +87,7 @@ const HELP_PAYLOAD = {
   name: 'axtape',
   package: '@axtape/core',
   version: CLI_VERSION,
-  description: 'Live Browser/WebView Pair-Debugger & 2.4KB Deterministic Flight Recorder CLI',
+  description: 'Live Browser/WebView Pair-Debugger & 2.5KB Deterministic Flight Recorder CLI',
   commands: [
     {
       name: 'agents help',
