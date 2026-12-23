@@ -778,6 +778,6 @@ Files:
 ## Current Handoff
 
 - **Completed**: Phases 1–18 and the hardening part of Phase 19. `v0.3.1` is on npm.
-- **Next step**: The Lithent side (`docs/ax-recorder/` in `superlucky84/lithent`), then one review of both repositories, then the release.
+- **Next step**: One review of this branch together with the Lithent side, which is implemented (`docs/ax-recorder/` in `superlucky84/lithent`). Then the pull request, the merge, and the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.
