@@ -139,8 +139,8 @@ npx @axtape/core repro .axtape/tapes/react-checkout.json \
 Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout showcase (`390×844` mobile viewport):
 
 - **`axtape_layout_audit` payload**: **209 tokens** (identifies both `#sticky-promo` occluding `[data-testid="checkout-submit"]` and `#coupon-card` clipping `[data-testid="apply-discount"]` in 1 call)
-- **Full `axtape@1` flight tape**: **308 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
-- **`@axtape/core/recorder` production bundle**: **2,483 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
+- **Full `axtape@1` flight tape**: **326 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
+- **`@axtape/core/recorder` production bundle**: **2,548 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
 - **`@axtape/core/vite` production overhead**: **0 B** verified in `vite build`
 
 ---
@@ -181,7 +181,7 @@ AXTAPE_LAN=1 pnpm --filter react-checkout-demo dev
 ## Documentation (Doc-Driven Development)
 
 - Requirements & constraints: [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md)
-- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-15`): [`docs/DESIGN.md`](./docs/DESIGN.md)
+- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-18`): [`docs/DESIGN.md`](./docs/DESIGN.md)
 - Phased implementation plan & handoff: [`docs/IMPLEMENT.md`](./docs/IMPLEMENT.md)
 - Release manual verification checklist: [`docs/MANUAL_TEST_CHECKLIST.md`](./docs/MANUAL_TEST_CHECKLIST.md)
 - Release notes: [`CHANGELOG.md`](./CHANGELOG.md)

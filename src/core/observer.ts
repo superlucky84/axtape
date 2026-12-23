@@ -42,7 +42,7 @@ export interface LiveObserverOptions {
 }
 
 export class LiveObserver {
-  private readonly events: RingBuffer<AxTapeEvent>;
+  private readonly events: RingBuffer<{ event: AxTapeEvent; url: string }>;
   private readonly runtimeAnomalies: RingBuffer<LayoutAnomaly>;
   private readonly source: AxTapeSource;
   private readonly hangingRequestMs: number;
@@ -52,6 +52,7 @@ export class LiveObserver {
   private readonly onAnomaly?: (anomalies: LayoutAnomaly[]) => void;
   private readonly onPinTraceUpdate?: (sampleCount: number) => void;
   private readonly startTime = Date.now();
+  private startUrl?: string;
   private started = false;
   private cleanups: Array<() => void> = [];
   private readonly pendingFetchTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -72,7 +73,7 @@ export class LiveObserver {
     this.hangingRequestMs = options.hangingRequestMs ?? 10_000;
     this.scrollDebounceMs = options.scrollDebounceMs ?? 200;
     this.maxPinScrollSamples = options.maxPinScrollSamples ?? 20;
-    this.events = new RingBuffer<AxTapeEvent>(options.maxEvents ?? 80);
+    this.events = new RingBuffer(options.maxEvents ?? 80);
     this.runtimeAnomalies = new RingBuffer<LayoutAnomaly>(20);
     this.adapters = options.adapters ?? [];
     this.onAnomaly = options.onAnomaly;
@@ -86,6 +87,9 @@ export class LiveObserver {
   start(win: Window = window, doc: Document = document): void {
     if (this.started) return;
     this.started = true;
+    this.startUrl ??= redactUrl(win.location.href);
+    const record = (event: AxTapeEvent) =>
+      this.events.push({ event, url: redactUrl(win.location.href) });
 
     let lastTouchTapTime = 0;
 
@@ -100,7 +104,7 @@ export class LiveObserver {
       }
       const target = buildSemanticTarget(targetEl);
       const occ = checkElementOcclusion(targetEl, doc, win);
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind,
         target,
@@ -132,7 +136,7 @@ export class LiveObserver {
         targetEl instanceof HTMLInputElement || targetEl instanceof HTMLTextAreaElement
           ? targetEl.value.length
           : (targetEl.textContent?.length ?? 0);
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'input',
         target: buildSemanticTarget(targetEl),
@@ -143,7 +147,7 @@ export class LiveObserver {
 
     const handleError = (event: ErrorEvent) => {
       const msg = redactSensitiveText(event.message || 'Uncaught error', 200);
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'error',
         message: msg,
@@ -158,7 +162,7 @@ export class LiveObserver {
 
     const handleRejection = (event: PromiseRejectionEvent) => {
       const msg = redactSensitiveText(String(event.reason ?? 'Unhandled rejection'), 200);
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'error',
         message: msg,
@@ -171,7 +175,7 @@ export class LiveObserver {
     };
 
     const handlePopstate = () => {
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'nav',
         to: redactPath(win.location.href),
@@ -209,7 +213,7 @@ export class LiveObserver {
         return;
       }
       this.lastViewportSig = sig;
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'viewport',
         visualHeight,
@@ -233,7 +237,7 @@ export class LiveObserver {
         return;
       }
       this.lastScrollTopByEl.set(targetEl, scrollTop);
-      this.events.push({
+      record({
         t: this.nowOffset(),
         kind: 'scroll',
         container: buildSemanticTarget(targetEl),
@@ -312,7 +316,7 @@ export class LiveObserver {
       try {
         const res = await origFetch(input, init);
         const durationMs = Math.round(performance.now() - t0);
-        this.events.push({
+        record({
           t: this.nowOffset(),
           kind: 'network',
           method,
@@ -331,7 +335,7 @@ export class LiveObserver {
         return res;
       } catch (err) {
         const durationMs = Math.round(performance.now() - t0);
-        this.events.push({
+        record({
           t: this.nowOffset(),
           kind: 'network',
           method,
@@ -630,14 +634,20 @@ export class LiveObserver {
       }
     }
 
+    const entries = this.events.toArray();
+    const { dropped } = this.events;
+
     return {
       schema: 'axtape@1',
       id: makeTapeId(),
       createdAt: new Date().toISOString(),
       source: this.source,
+      startedAt: new Date(this.startTime).toISOString(),
+      startUrl: (dropped ? entries[0]?.url : this.startUrl) ?? redactUrl(win.location.href),
+      ...(dropped ? { droppedEvents: dropped } : {}),
       ...(note ? { note: redactSensitiveText(note, 200) } : {}),
       env: this.snapshotEnv(win),
-      events: this.events.toArray(),
+      events: entries.map(entry => entry.event),
       anomalies: mergedAnomalies,
       ...(resolvedPinned ? { pinnedTarget: resolvedPinned } : {}),
       ...(adapterTraces ? { adapterTraces } : {}),

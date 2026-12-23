@@ -56,6 +56,11 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 - **RQ-24 (Agent Self-Onboarding Command — `axtape agents help`)**: `axtape` MUST provide `npx -y @axtape/core agents help [--json]` (with `axtape agents [--json]` alias) outputting a concise, LLM-ready onboarding runbook (and structured JSON with `--json`) that gives any AI coding agent the exact steps, commands, and resolved package asset paths (`extensionPath`, `skillPath`, `llmsPath`) to register MCP (`connect`), install the `axtape` skill, copy/expose the Chrome extension folder for `chrome://extensions`, and optionally configure Vite (`init`) autonomously.
 - **RQ-22 (Monorepo Single-Package Packaging & `axtape extension-path`)**: Extension source MUST live inside `superlucky84/axtape` (`extension/`), build cleanly into `dist/extension/` using the shared `axtape@1` client bundle, ship inside `@axtape/core` (`package.json` `files`), and expose `axtape extension-path [--json]` so users and AI agents can immediately locate the unpacked extension directory for `chrome://extensions`.
 
+### v0.4 Race Replay
+- **RQ-25 (Replayable Tape Origin)**: Every `axtape@1` tape from `LiveObserver` and `@axtape/core/recorder` MUST carry `startedAt` (the wall-clock time that event offsets `t` count from), `startUrl` (the redacted page URL where its oldest retained event happened), and `droppedEvents` when the ring buffer discarded older events, so a tape of an app that navigates in place can be replayed from the page where it began and external traces can be aligned with its events. Tapes without these fields MUST stay readable.
+- **RQ-26 (Race Replay)**: `axtape repro` MUST reproduce bugs that depend on the order in which `fetch` responses arrive, by replaying the recorded intervals between interactions and holding each local response for its recorded duration and arrival order, without changes to the app under test.
+- **RQ-27 (Verdict by Expectation)**: `axtape repro` MUST accept an expected on-screen text (`--expect '<selector>=<text>'`) so that a bug without any runtime anomaly can be judged `REPRODUCED` or `FIXED`, MUST NOT report a clean bill of health for a tape it had nothing to judge by, and MUST put the recorded latencies and the expectation into the exported Playwright test.
+
 ---
 
 ## 3. Non-Functional Constraints
@@ -82,4 +87,5 @@ Build **axtape**, a framework-agnostic Agentic Experience (AX) tool that gives A
 - All v0.1 open questions (`RQ-TBD-1` -> `DC-3`, `RQ-TBD-2` -> `DC-4`) are closed in `docs/DESIGN.md`.
 - v0.2 design decisions are tracked and closed in `docs/DESIGN.md` (`DC-6`–`DC-9`).
 - v0.3 Chrome extension, Element Pin, scroll trajectory, and agent self-onboarding decisions are tracked and closed in `docs/DESIGN.md` (`DC-10`–`DC-15`).
+- v0.4 race replay decisions are tracked and closed in `docs/DESIGN.md` (`DC-16`–`DC-18`).
 

@@ -84,6 +84,12 @@ export interface AxTapeV1 {
   id: string;
   createdAt: string;
   source: AxTapeSource;
+  /** Wall-clock time (ISO-8601) that every event's `t` counts from. Absent in tapes made before 0.4. */
+  startedAt?: string;
+  /** Redacted page URL a replay starts from: where the oldest event in `events` happened. Absent in tapes made before 0.4. */
+  startUrl?: string;
+  /** How many older events the ring buffer discarded. Absent when `events` is complete. */
+  droppedEvents?: number;
   note?: string;
   env: AxTapeEnv;
   events: AxTapeEvent[];

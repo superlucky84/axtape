@@ -41,6 +41,12 @@ export interface RecorderTapeV1 {
   id: string;
   createdAt: string;
   source: 'prod-recorder';
+  /** Wall-clock time (ISO-8601) that every event's `t` counts from. */
+  startedAt: string;
+  /** Redacted page URL a replay starts from: where the oldest event in `events` happened. */
+  startUrl: string;
+  /** How many older events the ring buffer discarded. Absent when `events` is complete. */
+  droppedEvents?: number;
   note?: string;
   env: {
     url: string;
@@ -158,12 +164,22 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
   const maxAnomalies = options.maxAnomalies ?? 20;
   const events: RecorderEvent[] = [];
   const anomalies: RecorderAnomaly[] = [];
+  const urls: string[] = [];
   const startTs = Date.now();
+  let dropped = 0;
+  let startUrl: string | undefined;
+  let here = () => '';
   let cleanups: Array<() => void> = [];
   let running = false;
 
   const pushEv = (ev: RecorderEvent) => {
-    if (events.length >= maxEvents) events.shift();
+    urls.push(here());
+    if (events.length >= maxEvents) {
+      events.shift();
+      urls.shift();
+      startUrl = urls[0];
+      dropped++;
+    }
     events.push(ev);
   };
   const pushAn = (an: RecorderAnomaly) => {
@@ -176,6 +192,8 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
     start(win: Window = window, doc: Document = document) {
       if (running) return;
       running = true;
+      here = () => redactProdUrl(win.location.href);
+      startUrl ??= here();
 
       const onClick = (e: MouseEvent) => {
         const el = e.target instanceof Element ? e.target : null;
@@ -224,7 +242,7 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         pushAn({ code: 'UNCAUGHT_ERROR', severity: 'error', detail: msg });
       };
 
-      const onPop = () => pushEv({ t: t(), kind: 'nav', to: redactProdUrl(win.location.href) });
+      const onPop = () => pushEv({ t: t(), kind: 'nav', to: here() });
 
       const onVv = () => {
         const vv = win.visualViewport;
@@ -247,21 +265,16 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         pushEv({ t: t(), kind: 'viewport', visualHeight: Math.round(vv.height), keyboardInsetPx: inset, focusedOccluded: hidden });
       };
 
-      doc.addEventListener('click', onClick, true);
-      doc.addEventListener('input', onInput, true);
-      win.addEventListener('error', onErr);
-      win.addEventListener('unhandledrejection', onRej);
-      win.addEventListener('popstate', onPop);
-      win.visualViewport?.addEventListener('resize', onVv);
-
-      cleanups.push(
-        () => doc.removeEventListener('click', onClick, true),
-        () => doc.removeEventListener('input', onInput, true),
-        () => win.removeEventListener('error', onErr),
-        () => win.removeEventListener('unhandledrejection', onRej),
-        () => win.removeEventListener('popstate', onPop),
-        () => win.visualViewport?.removeEventListener('resize', onVv),
-      );
+      const listen = (to: EventTarget | null | undefined, type: string, fn: (e: never) => void, capture?: boolean) => {
+        to?.addEventListener(type, fn as EventListener, capture);
+        cleanups.push(() => to?.removeEventListener(type, fn as EventListener, capture));
+      };
+      listen(doc, 'click', onClick, true);
+      listen(doc, 'input', onInput, true);
+      listen(win, 'error', onErr);
+      listen(win, 'unhandledrejection', onRej);
+      listen(win, 'popstate', onPop);
+      listen(win.visualViewport, 'resize', onVv);
 
       if (options.captureFetch !== false && typeof win.fetch === 'function') {
         const origFetch = win.fetch.bind(win);
@@ -314,8 +327,8 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
     },
 
     clear() {
-      events.length = 0;
-      anomalies.length = 0;
+      events.length = urls.length = anomalies.length = dropped = 0;
+      startUrl = here() || undefined;
     },
 
     exportTape(note?: string, win: Window = window, doc: Document = document): RecorderTapeV1 {
@@ -343,6 +356,9 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         id: `bt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
         createdAt: new Date().toISOString(),
         source: 'prod-recorder',
+        startedAt: new Date(startTs).toISOString(),
+        startUrl: startUrl ?? redactProdUrl(win.location.href),
+        ...(dropped ? { droppedEvents: dropped } : {}),
         ...(note ? { note: redactPii(note, 160) } : {}),
         env: {
           url: redactProdUrl(win.location.href),

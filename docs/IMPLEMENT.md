@@ -653,12 +653,83 @@ Files:
 
 ---
 
+## Phase 17 — Tape Origin (`startedAt`, `startUrl`, `droppedEvents`): done
+
+Refs: RQ-25, RQ-6, RQ-7, DC-16
+
+### Entry Criteria
+- `v0.3.1` released; build, typecheck, 69 unit tests, and 12 Chrome tests pass on `main` (`0dc556f`).
+- `DC-16` confirmed in `docs/DESIGN.md`.
+
+### Implementation Checklist
+- [x] Add the three optional fields to `AxTapeV1` and to the recorder's own tape type.
+- [x] Track the URL of every retained event in the production recorder and in `LiveObserver`.
+- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,548 B**).
+
+### Baseline Tests
+- [x] Unit tests for both sources: in-place navigation, query and hash redaction, dropped events, time base, pause and resume; plus `clear()`, export before `start()`, and the size gate (`tests/unit/phase17-tape-origin.test.ts`, 13 tests). Undoing each of 11 key lines makes at least one test fail.
+- [x] Real Chrome test with `history.pushState` (`tests/browser/e2e-phase17-tape-origin.test.ts`, 2 tests).
+
+### Exit Criteria
+- Build and typecheck pass, **82/82 unit** and **14/14 Chrome** tests pass.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/MANUAL_TEST_CHECKLIST.md` (modified)
+- `docs/REQUIREMENTS.md` (modified)
+- `src/core/observer.ts` (modified)
+- `src/core/ring-buffer.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/recorder/index.ts` (modified)
+- `tests/browser/e2e-phase17-tape-origin.test.ts` (added)
+- `tests/unit/phase17-tape-origin.test.ts` (added)
+
+---
+
+## Phase 18 — Race Replay and Verdict by Expectation
+
+Refs: RQ-26, RQ-27, RQ-8, DC-17, DC-18, M-15, M-16
+
+### Entry Criteria
+- Phase 17 complete.
+
+### Implementation Checklist
+- [ ] Start at `startUrl`, keep interaction intervals, and hand responses over by the rules in `docs/DESIGN.md` §10.
+- [ ] Add `--expect '<selector>=<text>'`, the `REPLAYED` status, `--json` output, and help text to both CLIs.
+- [ ] Export Playwright tests that contain the recorded latencies and the expectation.
+
+### Baseline Tests
+- [ ] Stale-response search in real Chrome: `REPRODUCED` before the fix and `FIXED` after it, 10 runs each.
+- [ ] A local server slower than the recorded one, a recorded request that never appears (`DIVERGED`), a tape from before 0.4, and unchanged verdicts for tapes with anomalies.
+
+### Exit Criteria
+- `pnpm test` passes and the exported Playwright test gives the same verdicts when it is run.
+
+---
+
+## Phase 19 — v0.4 Test Hardening and Release
+
+Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
+
+### Entry Criteria
+- Phase 18 complete. Releasing needs the user's approval.
+
+### Implementation Checklist
+- [ ] Aborted requests, concurrent requests to one path, redirects, streaming responses, and reloads during a replay.
+- [ ] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
+- [ ] Repeat the race experiment with the package installed from npm.
+
+### Exit Criteria
+- npm `latest` is `0.4.0` and the race experiment passes with it.
+
+---
+
 ## Current Handoff
 
-- **Completed**:
-  - Phases 1–16 complete (`axtape agents help [--json]` LLM self-onboarding runbook added in Phase 16).
-  - `pnpm run build && pnpm run typecheck && pnpm run test:unit` passes cleanly (**68/68 unit tests**, including `tests/unit/phase16-agents-help.test.ts`).
-- **Next step**: Waiting for user: review Phase 16 with `doc-driven-reviewer-v1` or bump `0.3.1` + commit/push/tag `v0.3.1` for npm release.
+- **Completed**: Phases 1–17. `v0.3.1` is on npm.
+- **Next step**: Phase 18 on branch `feat/race-replay`.
 - **Blockers**: None.
-- **Latest commit**: Not committed yet (Phase 16 in local working tree on top of `e9a7370`).
-
+- **Consumer**: `superlucky84/lithent#183` builds its router recorder on these fields; its plan is in `docs/ax-recorder/` of that repository.

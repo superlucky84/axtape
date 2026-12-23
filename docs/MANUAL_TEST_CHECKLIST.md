@@ -162,3 +162,21 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
   - `tape.pinnedTarget.scrollTrace` contains `<= 20` keyframes capturing `scrollY`, `rect`, `position`, `className` transitions, and `occludedBy` (if occluded mid-scroll).
   - Clearing the pin or detaching leaves zero dangling listeners or `MutationObserver`s.
 
+## M-15 — Race Replay and Verdict by Expectation
+- **Covers**: `RQ-26`, `RQ-27`, `DC-17`, `DC-18`
+- **Status**: Not run (Phase 18).
+- **Steps**:
+  1. In an app where a slow first response overwrites a newer one, trigger the bug and export a tape.
+  2. Run `npx @axtape/core repro tape.json --url <dev server> --expect '<selector>=<correct text>'`.
+  3. Fix the bug and run the same command again.
+- **Pass Criteria**:
+  - `REPRODUCED` before the fix and `FIXED` after it, on every run.
+
+## M-16 — Exported Race Regression Test
+- **Covers**: `RQ-27`, `RQ-8`, `DC-18`
+- **Status**: Not run (Phase 18).
+- **Steps**:
+  1. Add `--export-test tests/race.spec.ts` to the command of `M-15`.
+  2. Run the exported file with Playwright before and after the fix.
+- **Pass Criteria**:
+  - It fails before the fix, passes after it, and imports nothing from `@axtape/`.

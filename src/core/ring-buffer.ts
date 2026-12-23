@@ -1,6 +1,7 @@
 export class RingBuffer<T> {
   private readonly items: T[] = [];
   private readonly capacity: number;
+  private droppedCount = 0;
 
   constructor(capacity = 80) {
     this.capacity = Math.max(1, capacity);
@@ -9,6 +10,7 @@ export class RingBuffer<T> {
   push(item: T): void {
     if (this.items.length >= this.capacity) {
       this.items.shift();
+      this.droppedCount++;
     }
     this.items.push(item);
   }
@@ -19,6 +21,12 @@ export class RingBuffer<T> {
 
   clear(): void {
     this.items.length = 0;
+    this.droppedCount = 0;
+  }
+
+  /** How many items were discarded to make room since creation or `clear()`. */
+  get dropped(): number {
+    return this.droppedCount;
   }
 
   get size(): number {

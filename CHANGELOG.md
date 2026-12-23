@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Tapes from `LiveObserver` and `@axtape/core/recorder` now carry `startedAt` (the time event offsets count from), `startUrl` (the page where the oldest retained event happened), and `droppedEvents` when the ring buffer discarded older events. `env.url` is still the URL at export time (`RQ-25`, `DC-16`).
+- `@axtape/core/recorder` is 2,548 B Brotli (was 2,483 B).
+
 ## 0.3.1 (2026-12-22)
 
 One-line agent self-onboarding.
