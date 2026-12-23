@@ -163,7 +163,7 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 - **`axtape_layout_audit` payload**: **209 tokens** (identifies both `#sticky-promo` occluding `[data-testid="checkout-submit"]` and `#coupon-card` clipping `[data-testid="apply-discount"]` in 1 call)
 - **Full `axtape@1` flight tape**: **326 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
-- **`@axtape/core/recorder` production bundle**: **2,549 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
+- **`@axtape/core/recorder` production bundle**: **2,559 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
 - **`@axtape/core/vite` production overhead**: **0 B** verified in `vite build`
 
 ---

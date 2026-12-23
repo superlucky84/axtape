@@ -105,24 +105,30 @@ function isAbort(anomaly: LayoutAnomaly): boolean {
 /** Go to the history entry of a recorded back or forward move without reloading the page. */
 async function traverseTo(page: Page, dest: string, afterStep: boolean): Promise<void> {
   const url = new URL(dest, page.url());
-  const isThere = () => new URL(page.url()).pathname === url.pathname;
+  // Tapes hold the hash of a hash router only, and no query.
+  const place = url.pathname + url.hash;
+  const isThere = () => {
+    const { pathname, hash } = new URL(page.url());
+    return pathname + (hash.match(/^#!?\/[^?]*/) ?? '') === place;
+  };
   // The step before may have caused the move, for example a "back" button in the page.
   if (await waitUntil(isThere, afterStep ? QUIET_MS : 0)) return;
-  const found = await page.evaluate(pathname => {
+  const found = await page.evaluate(target => {
     interface Entry { index: number; url: string | null; key: string }
     const nav = (window as unknown as {
       navigation: { entries(): Entry[]; currentEntry: Entry; traverseTo(key: string): unknown };
     }).navigation;
+    const placeOf = ({ pathname, hash }: URL) => pathname + (hash.match(/^#!?\/[^?]*/) ?? '');
     const from = nav.currentEntry.index;
     const [entry] = nav
       .entries()
-      .filter(e => e.url && new URL(e.url).pathname === pathname)
+      .filter(e => e.url && placeOf(new URL(e.url)) === target)
       .sort((a, b) => Math.abs(a.index - from) - Math.abs(b.index - from) || a.index - b.index);
     if (entry) nav.traverseTo(entry.key);
     return Boolean(entry);
-  }, url.pathname);
+  }, place);
   if (found && (await waitUntil(isThere, APPEAR_TIMEOUT_MS))) return;
-  await page.goto(new URL(page.url()).origin + url.pathname, { waitUntil: 'commit' });
+  await page.goto(new URL(page.url()).origin + place, { waitUntil: 'commit' });
 }
 
 export async function replayTape(

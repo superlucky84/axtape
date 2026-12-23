@@ -338,6 +338,10 @@ describe('Phase 13 Hardening: Extension security, relay nonce isolation, auto-br
     expect(redactedQuoted).not.toContain('mySecret123');
     expect(redactedQuoted).not.toContain('s3cr3tVal');
 
+    expect(redactUrl('https://app.example.com/?a=1#/users/bob@corp.io?token=t')).toBe(
+      'https://app.example.com/?a=[REDACTED]#/users/[REDACTED]',
+    );
+    expect(redactUrl('https://app.example.com/#access_token=abc')).toBe('https://app.example.com/');
     const redactedPathUrl = redactUrl('https://app.example.com/users/alice@corp.io/profile?token=tok123');
     expect(redactedPathUrl).toBe('https://app.example.com/users/[REDACTED]/profile?token=[REDACTED]');
 

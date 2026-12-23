@@ -34,6 +34,13 @@ const PAGE = `<!doctype html>
   draw();
 </script>`;
 
+// The same app with its pages behind the hash, as a hash router keeps them. It also lists where in
+// the history each page is: a new entry for a page is not a move back to it.
+const HASH_PAGE = PAGE.replaceAll('location.pathname', "(location.hash.slice(1).split('?')[0] || '/')")
+  .replace("'/detail'", "'#/detail?tab=1'")
+  .replace('const moves = [];', 'const moves = [], first = navigation.currentEntry.index;')
+  .replace("moves.join(' ')", "moves.join(' ') + ' at ' + (navigation.currentEntry.index - first)");
+
 describe('Phase 18 E2E: replaying an app that navigates in place', () => {
   let server: http.Server;
   let browser: Browser;
@@ -46,7 +53,7 @@ describe('Phase 18 E2E: replaying an app that navigates in place', () => {
       const isScript = req.url === '/recorder.js';
       if (!isScript && req.headers['sec-fetch-dest'] === 'document') documents++;
       res.setHeader('Content-Type', isScript ? 'text/javascript' : 'text/html; charset=utf-8');
-      res.end(isScript ? recorder : PAGE);
+      res.end(isScript ? recorder : req.url === '/hash' ? HASH_PAGE : PAGE);
     });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
     baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -65,9 +72,9 @@ describe('Phase 18 E2E: replaying an app that navigates in place', () => {
   });
 
   /** Record, then pretend that the tape came from production. */
-  async function record(drive: (page: Page) => Promise<unknown>): Promise<AxTapeV1> {
+  async function record(drive: (page: Page) => Promise<unknown>, start = '/'): Promise<AxTapeV1> {
     const page = await browser.newPage();
-    await page.goto(baseUrl);
+    await page.goto(baseUrl + start);
     await drive(page);
     const tape = await page.evaluate(() =>
       (window as unknown as { __rec: { exportTape: () => AxTapeV1 } }).__rec.exportTape(),
@@ -109,6 +116,34 @@ describe('Phase 18 E2E: replaying an app that navigates in place', () => {
     const result = await replayTape(tape, {
       url: baseUrl,
       expect: { selector: '#log', text: '/ /detail / /detail /' },
+    });
+    expect(result.status).toBe('FIXED');
+    expect(documents).toBe(1);
+  });
+
+  it('starts at the page of a hash router', async () => {
+    const tape = await record(page => page.click('#log'), '/hash#/detail?tab=1');
+    expect(tape.startUrl).toBe('https://shop.example.com/hash#/detail');
+    const result = await replayTape(tape, { url: baseUrl, expect: { selector: '#log', text: '/detail at 0' } });
+    expect(result).toMatchObject({ status: 'FIXED', targetUrl: `${baseUrl}/hash#/detail` });
+  });
+
+  it('goes back to the page of a hash router', async () => {
+    const tape = await record(async page => {
+      await page.click('#open');
+      await page.goBack();
+      await page.click('#open');
+      await page.goBack();
+    }, '/hash#/');
+    expect(tape.events.map(e => (e.kind === 'nav' ? e.to : e.kind))).toEqual([
+      'click',
+      'https://shop.example.com/hash#/',
+      'click',
+      'https://shop.example.com/hash#/',
+    ]);
+    const result = await replayTape(tape, {
+      url: baseUrl,
+      expect: { selector: '#log', text: '/ /detail / /detail / at 0' },
     });
     expect(result.status).toBe('FIXED');
     expect(documents).toBe(1);

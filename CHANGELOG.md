@@ -10,6 +10,7 @@ Race replay.
 - **`--ignore-request <path,...>`** leaves out recorded requests that the local app does not send, such as analytics.
 - `--export-test` writes the delays, the order, and the expectation into the Playwright test when responses are on the tape.
 - Tapes carry `startedAt` (the time event offsets count from), `startUrl` (the page where the oldest retained event happened), `droppedEvents` when the ring buffer discarded older events, and `seq` on `network` events (the order in which requests were sent). `env.url` is still the URL at export time (`RQ-25`, `DC-16`).
+- Recorded URLs keep the page of a hash router (`#/users/1`), so its tapes start there and go back in it. Any other hash is still dropped.
 - The result of `repro` contains `requests` and, with `--expect`, the text that was found.
 
 ### Changed
@@ -24,7 +25,7 @@ Race replay.
 - A request that the app aborted no longer counts as a recorded `HTTP_ERROR` when a tape is judged.
 - Values from a tape can no longer end up as code in an exported test.
 
-`@axtape/core/recorder` is 2,549 B Brotli (was 2,483 B; the limit is still 2,560 B).
+`@axtape/core/recorder` is 2,559 B Brotli (was 2,483 B; the limit is still 2,560 B).
 
 ## 0.3.1 (2026-12-22)
 

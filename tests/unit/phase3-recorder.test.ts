@@ -27,6 +27,10 @@ describe('Phase 3: axtape/recorder size gate, write-only boundary, and PII redac
     expect(redactPii('Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1IjoxfQ.sig123')).toBe('[REDACTED]');
     expect(redactPii('Card 4532 1234 5678 9012 declined')).toBe('Card [REDACTED] declined');
     expect(redactPii('Call 010-1234-5678 for help')).toBe('Call [REDACTED] for help');
+    expect(redactProdUrl('https://app.example.com/?a=1#/users/7?q=x')).toBe(
+      'https://app.example.com/?a=[REDACTED]#/users/7',
+    );
+    expect(redactProdUrl('https://app.example.com/#access_token=abc')).toBe('https://app.example.com/');
     expect(redactProdUrl('https://app.example.com/pay?api_key=sk_live_123&uid=42')).toBe(
       'https://app.example.com/pay?api_key=[REDACTED]&uid=[REDACTED]',
     );

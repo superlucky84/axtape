@@ -94,7 +94,7 @@ export function resolveStartUrl(tape: AxTapeV1, override?: string): string {
     .split('&')
     .filter(part => part && !/=(\[REDACTED\]|%5BREDACTED%5D)$/i.test(part))
     .join('&');
-  const start = recorded.origin + recorded.pathname + (query ? `?${query}` : '');
+  const start = recorded.origin + recorded.pathname + (query && `?${query}`) + recorded.hash;
   if (!override) return start;
   const target = new URL(override);
   if (target.pathname !== '/' || target.search || target.hash) return override;

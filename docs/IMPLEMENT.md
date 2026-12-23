@@ -665,7 +665,7 @@ Refs: RQ-25, RQ-6, RQ-7, DC-16
 - [x] Add the three optional fields to `AxTapeV1` and to the recorder's own tape type.
 - [x] Track the URL of every retained event in the production recorder and in `LiveObserver`.
 - [x] Number the requests in the order they were sent (`seq`, found necessary in Phase 19).
-- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,549 B**).
+- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,559 B**).
 
 ### Baseline Tests
 - [x] Unit tests for both sources: in-place navigation, query and hash redaction, dropped events, time base, pause and resume; plus `clear()`, export before `start()`, and the size gate (`tests/unit/phase17-tape-origin.test.ts`, 15 tests). Undoing each of 11 key lines makes at least one test fail.
@@ -706,7 +706,7 @@ Refs: RQ-26, RQ-27, RQ-8, DC-17, DC-18, M-15, M-16
 ### Baseline Tests
 - [x] Stale-response search in real Chrome: 10 of 10 `REPRODUCED` before the fix, 10 of 10 `FIXED` after each of two fixes (`tests/browser/e2e-phase18-race-replay.test.ts`, 11 tests).
 - [x] A slower local server, a missing request, a tape from before 0.4, and the exported test run by Playwright: it fails before the fix and passes after it.
-- [x] In-place navigation, back and forward, and the CLI (`tests/browser/e2e-phase18-in-place-navigation.test.ts`, 5 tests).
+- [x] In-place navigation, back and forward, and the CLI (`tests/browser/e2e-phase18-in-place-navigation.test.ts`, 7 tests).
 - [x] Timeline, start URL, expectation, export, and hostile tapes (`tests/unit/phase18-race-replay.test.ts`, 23 tests).
 
 ### Exit Criteria
@@ -738,13 +738,14 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 
 ### Implementation Checklist
 - [x] Concurrent requests to one path, endless streams, redirects, preflights, a click during the first load, debounced input, timers in shortened idle time, aborted requests, dropped connections, iframes, dropped events, and impossible clicks (`tests/browser/e2e-phase19-replay-hardening.test.ts`, 15 tests).
-- [x] Undo 21 key lines of the replay one by one: every fault makes a test fail.
+- [x] Keep the page of a hash router in recorded URLs and in the replay, which the Lithent side needs for `createHashRouter`.
+- [x] Undo 25 key lines of the replay one by one: every fault makes a test fail.
 - [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
 - [ ] Review with `doc-driven-reviewer-v1`. The user asked for one review at the end, together with the Lithent side.
 - [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
 
 ### Baseline Tests
-- [x] **107/107 unit** and **45/45 Chrome** tests pass.
+- [x] **107/107 unit** and **47/47 Chrome** tests pass.
 
 ### Exit Criteria
 - npm `latest` is `0.4.0` and the race experiment passes with it.
@@ -760,11 +761,17 @@ Files:
 - `package.json` (modified)
 - `skills/axtape/SKILL.md` (modified)
 - `src/core/observer.ts` (modified)
+- `src/core/ring-buffer.ts` (modified)
 - `src/core/schema.ts` (modified)
 - `src/mcp/index.ts` (modified)
 - `src/recorder/index.ts` (modified)
+- `src/repro/index.ts` (modified)
+- `src/repro/timeline.ts` (modified)
+- `tests/browser/e2e-phase18-in-place-navigation.test.ts` (modified)
 - `tests/browser/e2e-phase19-replay-hardening.test.ts` (added)
+- `tests/unit/phase13-v03-hardening.test.ts` (modified)
 - `tests/unit/phase17-tape-origin.test.ts` (modified)
+- `tests/unit/phase3-recorder.test.ts` (modified)
 
 ---
 

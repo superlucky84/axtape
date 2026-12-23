@@ -64,12 +64,13 @@ export function redactUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, 'http://localhost');
     const safePath = redactSensitiveText(parsed.pathname, 240);
-    const keys = Array.from(parsed.searchParams.keys());
-    if (keys.length === 0) {
-      return `${parsed.origin}${safePath}`;
-    }
-    const redactedQuery = keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
-    return `${parsed.origin}${safePath}?${redactedQuery}`;
+    const redactedQuery = Array.from(
+      parsed.searchParams.keys(),
+      k => `${encodeURIComponent(k)}=[REDACTED]`,
+    ).join('&');
+    // `#/users/1` is the page of a hash router. Any other hash may hold a token.
+    const route = redactSensitiveText(parsed.hash.match(/^#!?\/[^?]*/)?.[0] ?? '', 240);
+    return `${parsed.origin}${safePath}${redactedQuery && `?${redactedQuery}`}${route}`;
   } catch {
     return redactSensitiveText(rawUrl.split('?')[0] ?? rawUrl, 240);
   }

@@ -98,10 +98,9 @@ export function redactPii(text: string, maxLen = 160): string {
 export function redactProdUrl(raw: string): string {
   try {
     const u = new URL(raw, 'http://localhost');
-    const keys = [...u.searchParams.keys()];
-    return keys.length
-      ? `${u.origin}${u.pathname}?${keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&')}`
-      : `${u.origin}${u.pathname}`;
+    const query = [...u.searchParams.keys()].map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
+    // `#/users/1` is the page of a hash router. Any other hash may hold a token.
+    return u.origin + u.pathname + (query && `?${query}`) + (u.hash.match(/^#!?\/[^?]*/) ?? '');
   } catch {
     return raw.split('?')[0] || raw;
   }
