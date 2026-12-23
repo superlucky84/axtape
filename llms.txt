@@ -1,6 +1,6 @@
 # axtape (`@axtape/core`)
 
-> Live Browser & Mobile WebView Pair-Debugger + Zero-Install Chrome Extension (Element Pin) + 2.4 KB Deterministic Flight Recorder for AI Coding Agents.
+> Live Browser & Mobile WebView Pair-Debugger + Zero-Install Chrome Extension (Element Pin) + 2.5 KB Deterministic Flight Recorder for AI Coding Agents.
 > Framework-agnostic (React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, Lithent).
 
 ## When AI Agents Should Use axtape
@@ -100,6 +100,8 @@ const tape = recorder.exportTape('User reported broken checkout');
 Strictly write-only (no WebSocket, no eval, no innerHTML) with default PII redaction (input values, emails, JWTs, Bearer tokens, card/phone numbers, query values).
 
 ## Deterministic Replay & Regression Export
+
+`repro` needs Chrome and `playwright-core` in your project (`npm install -D playwright-core`). No other command does.
 
 ```bash
 npx @axtape/core repro .axtape/tapes/sample.json \

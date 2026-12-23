@@ -23,6 +23,7 @@ Race replay.
 - `recorder.clear()` adds the removed events to `droppedEvents`.
 
 ### Fixed
+- `npx @axtape/core <command>` failed for every command where `playwright-core` was not installed. Only `repro` needs it now. It also finds the one in your project, and otherwise says how to install it.
 - A tape of an app that navigates in place was replayed from the page where it was exported.
 - A recorded back or forward move reloaded the page and, for tapes of the production recorder, opened the recorded production origin even with `--url`. It now moves through the history of the replayed page.
 - A request that the app aborted no longer counts as a recorded `HTTP_ERROR` when a tape is judged.

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
 import type { AxTapeV1, LayoutAnomaly } from '../core/index.js';
 import { renderTest } from './export-test.js';
 import { findEntry, goToEntry, placeholderFor } from './page-functions.js';
@@ -118,6 +118,25 @@ function isAbort(anomaly: LayoutAnomaly): boolean {
 const requestOf = ({ code, detail }: LayoutAnomaly) =>
   /^(HTTP_ERROR|HANGING_REQUEST)$/.test(code) ? detail.split(' ', 2).join(' ').replace(/:$/, '') : undefined;
 
+type Playwright = typeof import('playwright-core');
+
+/**
+ * `playwright-core` is an optional peer that only a replay needs. With `npx`, this package lies outside of the
+ * project, so look in the project as well.
+ */
+async function loadChromium(): Promise<Playwright['chromium']> {
+  try {
+    return (await import('playwright-core')).chromium;
+  } catch {
+    try {
+      const requireFromProject = createRequire(path.resolve('package.json'));
+      return (requireFromProject('playwright-core') as Playwright).chromium;
+    } catch {
+      throw new Error('A replay needs playwright-core. Run `npm install -D playwright-core` in your project.');
+    }
+  }
+}
+
 export async function replayTape(
   tapeOrPath: AxTapeV1 | string,
   options: ReplayTapeOptions = {},
@@ -135,6 +154,7 @@ export async function replayTape(
   const timeline = buildTimeline(tape, ignoreRequests);
   const targetUrl = resolveStartUrl(tape, options.url);
   const executablePath = options.executablePath ?? detectChromeExecutable();
+  const chromium = await loadChromium();
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
     headless: true,
