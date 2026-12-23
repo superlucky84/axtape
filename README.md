@@ -22,7 +22,7 @@ AI coding agents can write 500 lines of frontend code in 30 seconds, yet still s
 | --- | --- | --- | --- |
 | Human-AI live pair debugging ("Watch what I clicked & pinned") | AI drives browser | No | **Yes (Zero-Install Chrome Ext + Vite + iOS QR + `axtape_wait_for_tape`)** |
 | Element Pin (`Pick` → CSS X-ray + HTML comments + local/CDN resources + `Copy Pin`) | Raw DOM / screenshots | No | **Yes (~300–600 tokens structured JSON + 5-line chat pin)** |
-| Layout, occlusion & CSS X-ray (`layoutAudit`, `inspectStyles`, `scrollMap`) | Raw DOM / screenshots | No | **~209–308 tokens structured JSON** |
+| Layout, occlusion & CSS X-ray (`layoutAudit`, `inspectStyles`, `scrollMap`) | Raw DOM / screenshots | No | **~209–326 tokens structured JSON** |
 | Real iOS In-App WebView keyboard/viewport pairing (zero USB) | No | Partial | **Yes (LAN QR + 256-bit ephemeral token)** |
 | Production <= 2.5 KB Brotli PII-redacted flight tape → local deterministic replay | No | Video / stack trace only | **Yes (`npx @axtape/core repro` + `--screenshot` + `.spec.ts`)** |
 | Agent & framework support | Often vendor-locked | Universal | **Claude Code, Codex, Cursor, Antigravity · Any web framework + Tier-2 adapters** |
