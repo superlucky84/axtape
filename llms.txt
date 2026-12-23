@@ -109,7 +109,14 @@ npx @axtape/core repro .axtape/tapes/sample.json \
   --json
 ```
 
-Returns `REPRODUCED`, `FIXED`, `DIVERGED`, or `CLEAN` and exports a standalone Playwright `.spec.ts` with zero `@axtape/core` dependency.
+Clicks and `fetch` responses take turns in the recorded order and with the recorded delays, so races between responses are replayed even on a fast local server. A race leaves no anomaly on the tape: state the correct text with `--expect '<selector>=<text>'`.
+
+- `REPRODUCED` — the expected text is not shown, or a recorded anomaly happened again.
+- `FIXED` — the expected text is shown, or no recorded anomaly happened again.
+- `REPLAYED` — nothing to judge by. This does not mean the app is correct; pass `--expect`.
+- `DIVERGED` — the app did not follow the tape (`divergedReason`). For requests that only production makes, pass `--ignore-request /collect,/analytics/*`.
+
+`--url` with only an origin opens the recorded page (`startUrl`) there. Only `fetch` is recorded, not `XMLHttpRequest`, IndexedDB, or timers. `--export-test` writes a standalone Playwright `.spec.ts` with the recorded delays, order, and expectation and zero `@axtape/core` dependency.
 
 ## CLI Machine-Readable Mode
 

@@ -76,6 +76,8 @@ Never hand-edit a user's MCP config when `axtape connect` can merge it safely wi
      --json
    ```
 3. Confirm status transitions from `REPRODUCED` -> `FIXED` and run the exported standalone Playwright spec.
+4. When the page shows wrong or outdated content without any error (a stale response, a race), add the correct text: `--expect '#results=3 items'`. Run it before the fix as well: only a `REPRODUCED` before the fix makes a `FIXED` after it meaningful.
+5. `REPLAYED` means there was nothing to judge by, not that the app is correct. `DIVERGED` proves nothing: read `divergedReason`, and leave out requests that only production makes with `--ignore-request /collect`.
 
 ## 4. Safety & Privacy Invariants
 

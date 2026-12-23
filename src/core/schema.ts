@@ -39,7 +39,18 @@ export type AxTapeEvent =
   | { t: number; kind: 'input'; target: SemanticTarget; length: number; redacted: true }
   | { t: number; kind: 'viewport'; visualHeight: number; keyboardInsetPx: number; focusedOccluded?: boolean }
   | { t: number; kind: 'scroll'; container: SemanticTarget; scrollTop: number; scrollHeight: number }
-  | { t: number; kind: 'network'; method: string; path: string; status: number; durationMs: number; ok: boolean }
+  | {
+      /** When the response headers arrived. */
+      t: number;
+      kind: 'network';
+      /** Order in which the page sent its requests. Absent in tapes made before 0.4. */
+      seq?: number;
+      method: string;
+      path: string;
+      status: number;
+      durationMs: number;
+      ok: boolean;
+    }
   | { t: number; kind: 'error'; message: string; source?: string; stackTop?: string };
 
 export interface VisualViewportSnapshot {

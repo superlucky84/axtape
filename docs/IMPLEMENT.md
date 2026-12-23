@@ -664,14 +664,15 @@ Refs: RQ-25, RQ-6, RQ-7, DC-16
 ### Implementation Checklist
 - [x] Add the three optional fields to `AxTapeV1` and to the recorder's own tape type.
 - [x] Track the URL of every retained event in the production recorder and in `LiveObserver`.
-- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,548 B**).
+- [x] Number the requests in the order they were sent (`seq`, found necessary in Phase 19).
+- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,549 B**).
 
 ### Baseline Tests
-- [x] Unit tests for both sources: in-place navigation, query and hash redaction, dropped events, time base, pause and resume; plus `clear()`, export before `start()`, and the size gate (`tests/unit/phase17-tape-origin.test.ts`, 13 tests). Undoing each of 11 key lines makes at least one test fail.
+- [x] Unit tests for both sources: in-place navigation, query and hash redaction, dropped events, time base, pause and resume; plus `clear()`, export before `start()`, and the size gate (`tests/unit/phase17-tape-origin.test.ts`, 15 tests). Undoing each of 11 key lines makes at least one test fail.
 - [x] Real Chrome test with `history.pushState` (`tests/browser/e2e-phase17-tape-origin.test.ts`, 2 tests).
 
 ### Exit Criteria
-- Build and typecheck pass, **82/82 unit** and **14/14 Chrome** tests pass.
+- Build and typecheck pass, **82/82 unit** and **14/14 Chrome** tests passed at the end of this phase.
 
 Files:
 - `CHANGELOG.md` (modified)
@@ -689,7 +690,7 @@ Files:
 
 ---
 
-## Phase 18 — Race Replay and Verdict by Expectation
+## Phase 18 — Race Replay and Verdict by Expectation: done
 
 Refs: RQ-26, RQ-27, RQ-8, DC-17, DC-18, M-15, M-16
 
@@ -697,20 +698,38 @@ Refs: RQ-26, RQ-27, RQ-8, DC-17, DC-18, M-15, M-16
 - Phase 17 complete.
 
 ### Implementation Checklist
-- [ ] Start at `startUrl`, keep interaction intervals, and hand responses over by the rules in `docs/DESIGN.md` §10.
-- [ ] Add `--expect '<selector>=<text>'`, the `REPLAYED` status, `--json` output, and help text to both CLIs.
-- [ ] Export Playwright tests that contain the recorded latencies and the expectation.
+- [x] Start at `startUrl` and let steps and responses take turns by the rules in `docs/DESIGN.md` §10.
+- [x] Move through the history of the page for recorded back and forward moves instead of loading the recorded URL.
+- [x] Add `--expect`, `--ignore-request`, the `REPLAYED` status, and help text to both CLIs.
+- [x] Export Playwright tests that contain the recorded delays, the turns, and the expectation, and quote every value that comes from a tape.
 
 ### Baseline Tests
-- [ ] Stale-response search in real Chrome: `REPRODUCED` before the fix and `FIXED` after it, 10 runs each.
-- [ ] A local server slower than the recorded one, a recorded request that never appears (`DIVERGED`), a tape from before 0.4, and unchanged verdicts for tapes with anomalies.
+- [x] Stale-response search in real Chrome: 10 of 10 `REPRODUCED` before the fix, 10 of 10 `FIXED` after each of two fixes (`tests/browser/e2e-phase18-race-replay.test.ts`, 11 tests).
+- [x] A slower local server, a missing request, a tape from before 0.4, and the exported test run by Playwright: it fails before the fix and passes after it.
+- [x] In-place navigation, back and forward, and the CLI (`tests/browser/e2e-phase18-in-place-navigation.test.ts`, 5 tests).
+- [x] Timeline, start URL, expectation, export, and hostile tapes (`tests/unit/phase18-race-replay.test.ts`, 23 tests).
 
 ### Exit Criteria
-- `pnpm test` passes and the exported Playwright test gives the same verdicts when it is run.
+- Build and typecheck pass and all earlier tests stay green.
+
+Files:
+- `package.json` (modified)
+- `pnpm-lock.yaml` (modified)
+- `src/cli/cli.ts` (modified)
+- `src/repro/cli.ts` (modified)
+- `src/repro/export-test.ts` (added)
+- `src/repro/flags.ts` (added)
+- `src/repro/index.ts` (modified)
+- `src/repro/response-gate.ts` (added)
+- `src/repro/timeline.ts` (added)
+- `tests/browser/e2e-phase18-in-place-navigation.test.ts` (added)
+- `tests/browser/e2e-phase18-race-replay.test.ts` (added)
+- `tests/browser/race-app.ts` (added)
+- `tests/unit/phase18-race-replay.test.ts` (added)
 
 ---
 
-## Phase 19 — v0.4 Test Hardening and Release
+## Phase 19 — v0.4 Test Hardening and Release: release pending
 
 Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 
@@ -718,18 +737,40 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - Phase 18 complete. Releasing needs the user's approval.
 
 ### Implementation Checklist
-- [ ] Aborted requests, concurrent requests to one path, redirects, streaming responses, and reloads during a replay.
-- [ ] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
-- [ ] Repeat the race experiment with the package installed from npm.
+- [x] Concurrent requests to one path, endless streams, redirects, preflights, a click during the first load, debounced input, timers in shortened idle time, aborted requests, dropped connections, iframes, dropped events, and impossible clicks (`tests/browser/e2e-phase19-replay-hardening.test.ts`, 15 tests).
+- [x] Undo 21 key lines of the replay one by one: every fault makes a test fail.
+- [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
+- [ ] Review with `doc-driven-reviewer-v1`. The user asked for one review at the end, together with the Lithent side.
+- [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
+
+### Baseline Tests
+- [x] **107/107 unit** and **45/45 Chrome** tests pass.
 
 ### Exit Criteria
 - npm `latest` is `0.4.0` and the race experiment passes with it.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `docs/MANUAL_TEST_CHECKLIST.md` (modified)
+- `extension/manifest.json` (modified)
+- `llms.txt` (modified)
+- `package.json` (modified)
+- `skills/axtape/SKILL.md` (modified)
+- `src/core/observer.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `src/recorder/index.ts` (modified)
+- `tests/browser/e2e-phase19-replay-hardening.test.ts` (added)
+- `tests/unit/phase17-tape-origin.test.ts` (modified)
 
 ---
 
 ## Current Handoff
 
-- **Completed**: Phases 1–17. `v0.3.1` is on npm.
-- **Next step**: Phase 18 on branch `feat/race-replay`.
+- **Completed**: Phases 1–18 and the hardening part of Phase 19. `v0.3.1` is on npm.
+- **Next step**: The Lithent side (`docs/ax-recorder/` in `superlucky84/lithent`), then one review of both repositories, then the release.
 - **Blockers**: None.
-- **Consumer**: `superlucky84/lithent#183` builds its router recorder on these fields; its plan is in `docs/ax-recorder/` of that repository.
+- **Branch**: `feat/race-replay`.

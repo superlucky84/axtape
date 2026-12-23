@@ -53,6 +53,7 @@ export class LiveObserver {
   private readonly onPinTraceUpdate?: (sampleCount: number) => void;
   private readonly startTime = Date.now();
   private startUrl?: string;
+  private sentRequests = 0;
   private started = false;
   private cleanups: Array<() => void> = [];
   private readonly pendingFetchTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -299,6 +300,7 @@ export class LiveObserver {
       }
       const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
       const path = redactPath(urlStr);
+      const seq = this.sentRequests++;
       const t0 = performance.now();
       let hangTimer: ReturnType<typeof setTimeout> | null = null;
       if (Number.isFinite(this.hangingRequestMs) && this.hangingRequestMs > 0) {
@@ -319,6 +321,7 @@ export class LiveObserver {
         record({
           t: this.nowOffset(),
           kind: 'network',
+          seq,
           method,
           path,
           status: res.status,
@@ -338,6 +341,7 @@ export class LiveObserver {
         record({
           t: this.nowOffset(),
           kind: 'network',
+          seq,
           method,
           path,
           status: 0,

@@ -164,7 +164,7 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
 
 ## M-15 — Race Replay and Verdict by Expectation
 - **Covers**: `RQ-26`, `RQ-27`, `DC-17`, `DC-18`
-- **Status**: Not run (Phase 18).
+- **Status**: Automated in `e2e-phase18-race-replay.test.ts`. Not run by hand in a real app yet.
 - **Steps**:
   1. In an app where a slow first response overwrites a newer one, trigger the bug and export a tape.
   2. Run `npx @axtape/core repro tape.json --url <dev server> --expect '<selector>=<correct text>'`.
@@ -174,7 +174,7 @@ Release-facing manual verification gates to run before public launch (`v0.1.0`) 
 
 ## M-16 — Exported Race Regression Test
 - **Covers**: `RQ-27`, `RQ-8`, `DC-18`
-- **Status**: Not run (Phase 18).
+- **Status**: Automated in `e2e-phase18-race-replay.test.ts`. Not run by hand in a real app yet.
 - **Steps**:
   1. Add `--export-test tests/race.spec.ts` to the command of `M-15`.
   2. Run the exported file with Playwright before and after the fix.

@@ -11,7 +11,8 @@ import {
   resolveMcpBridge,
 } from '../bridge/index.js';
 import { AxtapeMcpHandler, type JsonRpcRequest } from '../mcp/index.js';
-import { replayTape } from '../repro/index.js';
+import { REPRO_USAGE, REPRO_VALUE_FLAGS, readReplayOptions } from '../repro/flags.js';
+import { replayTape, type ReplayTapeOptions } from '../repro/index.js';
 import {
   SUPPORTED_AGENT_TARGETS,
   connectAgent,
@@ -121,9 +122,9 @@ const HELP_PAYLOAD = {
     },
     {
       name: 'repro',
-      usage:
-        'axtape repro <tape.json> [--url http://127.0.0.1:5173] [--screenshot out.png] [--export-test tests/repro.spec.ts] [--json]',
-      description: 'Deterministically replay an axtape@1 flight tape in Playwright and optionally export a standalone test.',
+      usage: REPRO_USAGE,
+      description:
+        'Replay an axtape@1 flight tape in Playwright with the recorded order of clicks and responses, judge it by --expect or the recorded anomalies, and optionally export a standalone test.',
     },
     {
       name: 'help',
@@ -159,8 +160,8 @@ Commands:
   axtape mcp [--bridge-url http://127.0.0.1:4848] [--auto-bridge]
       Start the stdio MCP server (auto-reuses or auto-starts local bridge on 127.0.0.1:4848 when --bridge-url is omitted).
 
-  axtape repro <tape.json> [--url http://127.0.0.1:5173] [--screenshot out.png] [--export-test tests/repro.spec.ts] [--json]
-      Deterministically replay an axtape@1 flight tape in Playwright and optionally export a standalone test.
+  ${REPRO_USAGE}
+      Replay an axtape@1 flight tape in Playwright with the recorded order of clicks and responses, judge it by --expect or the recorded anomalies, and optionally export a standalone test.
 
   axtape help [--json]
       Show this help message (or JSON command catalog with --json).
@@ -577,18 +578,16 @@ if (subcommand === 'agents' || subcommand === 'agents-help' || subcommand === 'a
   });
 } else if (subcommand === 'repro') {
   let parsed: ParsedArgs;
+  let options: ReplayTapeOptions;
   try {
-    parsed = parseCliArgs(
-      rest,
-      new Set(['--url', '--screenshot', '--export-test']),
-      new Set(['--json']),
-    );
+    parsed = parseCliArgs(rest, new Set(REPRO_VALUE_FLAGS), new Set(['--json']));
+    options = readReplayOptions(flag => parsed.values[flag]);
   } catch (err) {
     failCli(
       jsonMode,
       'INVALID_INPUT',
       err instanceof Error ? err.message : String(err),
-      'Usage: axtape repro <tape.json> [--url ...] [--screenshot ...] [--export-test ...] [--json]',
+      `Usage: ${REPRO_USAGE}`,
     );
   }
   const tapePath = parsed.positionals[0];
@@ -597,15 +596,11 @@ if (subcommand === 'agents' || subcommand === 'agents-help' || subcommand === 'a
       jsonMode,
       'INVALID_INPUT',
       'Missing <tape.json> path for axtape repro.',
-      'Usage: axtape repro <tape.json> [--url ...] [--screenshot ...] [--export-test ...] [--json]',
+      `Usage: ${REPRO_USAGE}`,
     );
   }
   try {
-    const result = await replayTape(tapePath, {
-      url: parsed.values['--url'],
-      screenshotPath: parsed.values['--screenshot'],
-      exportTestPath: parsed.values['--export-test'],
-    });
+    const result = await replayTape(tapePath, options);
     console.log(JSON.stringify(result, null, 2));
     if (result.status === 'DIVERGED') process.exit(2);
     process.exit(0);

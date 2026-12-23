@@ -33,7 +33,7 @@ export type RecorderEvent =
     }
   | { t: number; kind: 'input'; target: RecorderTarget; length: number; redacted: true }
   | { t: number; kind: 'viewport'; visualHeight: number; keyboardInsetPx: number; focusedOccluded?: boolean }
-  | { t: number; kind: 'network'; method: string; path: string; status: number; durationMs: number; ok: boolean }
+  | { t: number; kind: 'network'; seq: number; method: string; path: string; status: number; durationMs: number; ok: boolean }
   | { t: number; kind: 'error'; message: string; source?: string };
 
 export interface RecorderTapeV1 {
@@ -167,6 +167,7 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
   const urls: string[] = [];
   const startTs = Date.now();
   let dropped = 0;
+  let sent = 0;
   let startUrl: string | undefined;
   let here = () => '';
   let cleanups: Array<() => void> = [];
@@ -284,7 +285,8 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
           const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
           const path = safePath(raw, win.location.href);
-          const t0 = performance.now();
+          const seq = sent++;
+          const t0 = t();
           let tm: ReturnType<typeof setTimeout> | undefined;
           if (Number.isFinite(hangMs) && hangMs > 0) {
             tm = setTimeout(() => {
@@ -295,14 +297,13 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
           }
           try {
             const res = await origFetch(input, init);
-            const ms = Math.round(performance.now() - t0);
-            pushEv({ t: t(), kind: 'network', method, path, status: res.status, durationMs: ms, ok: res.ok });
+            pushEv({ t: t(), kind: 'network', seq, method, path, status: res.status, durationMs: t() - t0, ok: res.ok });
             if (!res.ok) {
               pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: `${method} ${path} -> ${res.status}` });
             }
             return res;
           } catch (err) {
-            pushEv({ t: t(), kind: 'network', method, path, status: 0, durationMs: Math.round(performance.now() - t0), ok: false });
+            pushEv({ t: t(), kind: 'network', seq, method, path, status: 0, durationMs: t() - t0, ok: false });
             pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: redactPii(`${method} ${path}: ${String(err)}`) });
             throw err;
           } finally {

@@ -47,7 +47,7 @@ const SOURCES = [
   {
     name: 'createFlightRecorder',
     create(page: Page, maxEvents?: number) {
-      const rec = createFlightRecorder({ maxEvents, captureFetch: false });
+      const rec = createFlightRecorder({ maxEvents });
       return {
         start: () => rec.start(page.win, page.doc),
         stop: () => rec.stop(),
@@ -126,6 +126,24 @@ describe.each(SOURCES)('Phase 17: tape origin in $name', ({ create }) => {
     expect(new Date(startedAt).toISOString()).toBe(tape.startedAt);
     expect(startedAt).toBeGreaterThanOrEqual(before);
     expect(Math.abs(startedAt + tape.events[0]!.t - pressed)).toBeLessThanOrEqual(5);
+  });
+
+  it('numbers requests in the order they were sent, not answered', async () => {
+    const page = fakePage('https://shop.example.com/');
+    const answer = new Map<string, (res: Response) => void>();
+    page.win.fetch = input => new Promise(resolve => answer.set(String(input), resolve));
+    const src = create(page);
+    src.start();
+    const calls = ['/a', '/b', '/c'].map(path => page.win.fetch(path));
+    for (const path of ['/c', '/a', '/b']) answer.get(path)!({ ok: true, status: 200 } as Response);
+    await Promise.all(calls);
+    const tape = src.tape();
+    src.stop();
+    expect(tape.events.map(e => (e.kind === 'network' ? [e.path, e.seq] : e.kind))).toEqual([
+      ['/c', 2],
+      ['/a', 0],
+      ['/b', 1],
+    ]);
   });
 
   it('keeps the first start URL when recording is paused and resumed', () => {
