@@ -52,7 +52,8 @@ const SENSITIVE_KV_PATTERN =
   /(["']?)\b(access_?token|auth_?token|session_?token|api_?key|secret|password|passwd|token|authorization|cookie|email)\1\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s&;,"')\]}]+)/gi;
 
 export function redactSensitiveText(input: string, maxLen = 200): string {
-  let out = input;
+  // The patterns take seconds on a long data URL. Whole words only, so that no token is cut in two.
+  let out = input.length > 5000 ? input.slice(0, 5000).replace(/\S*$/, '') : input;
   for (const pattern of SENSITIVE_PATTERNS) {
     out = out.replace(pattern, '[REDACTED]');
   }
@@ -69,16 +70,16 @@ export function redactUrl(rawUrl: string): string {
       k => `${encodeURIComponent(k)}=[REDACTED]`,
     ).join('&');
     // `#/users/1` is the page of a hash router. Any other hash may hold a token.
-    const route = redactSensitiveText(parsed.hash.match(/^#!?\/[^?]*/)?.[0] ?? '', 240);
+    const route = redactSensitiveText(parsed.hash.match(/^#!?\/[^#?=]*/)?.[0] ?? '', 240);
     return `${parsed.origin}${safePath}${redactedQuery && `?${redactedQuery}`}${route}`;
   } catch {
     return redactSensitiveText(rawUrl.split('?')[0] ?? rawUrl, 240);
   }
 }
 
-export function redactPath(rawUrl: string): string {
+export function redactPath(rawUrl: string, base = 'http://localhost'): string {
   try {
-    const parsed = new URL(rawUrl, 'http://localhost');
+    const parsed = new URL(rawUrl, base);
     return parsed.pathname;
   } catch {
     return rawUrl.split('?')[0] ?? rawUrl;

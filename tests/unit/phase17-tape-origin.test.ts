@@ -175,7 +175,8 @@ describe('Phase 17: flight recorder specifics', () => {
     rec.stop();
     expect(tape.events).toEqual([]);
     expect(tape.startUrl).toBe('https://shop.example.com/c');
-    expect(tape).not.toHaveProperty('droppedEvents');
+    // A replay from this page lacks what the events before did.
+    expect(tape.droppedEvents).toBe(2);
   });
 
   it('falls back to the current URL when nothing was recorded yet', () => {

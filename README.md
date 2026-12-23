@@ -142,10 +142,13 @@ npx @axtape/core repro tape.json --url http://127.0.0.1:5173 --expect '#results=
 | `REPRODUCED` | The page shows another text than `--expect`, or a recorded anomaly happened again. |
 | `FIXED` | The page shows the expected text, or no recorded anomaly happened again. |
 | `REPLAYED` | The steps ran in order, and there was neither an expectation nor a recorded anomaly to judge them by. |
-| `DIVERGED` | The app did not follow the tape, for example a recorded request was never sent. See `divergedReason`. |
+| `DIVERGED` | The app did not follow the tape, for example a recorded request was never sent. See `divergedReason`. No `--export-test` file is written. |
 
 - Leave out requests that only production makes: `--ignore-request /collect,/analytics/*`.
-- `--export-test` writes the delays, the order, and the expectation into a standalone Playwright test.
+- `--export-test` writes the delays, the order, and the expectation into a standalone Playwright test. It hands over each answer as a whole, so use `repro` for a stream that never ends.
+- Turn off a service worker (MSW, a PWA) for the replay. Its answers cannot be held back, and `repro` ends as `DIVERGED` when it meets one.
+- The tape has the length of what was typed, not the text. `repro` enters a placeholder of the same length, or another valid value in a date, number, or select field.
+- A tape of an app without a web origin (`capacitor://`, `file://`) needs `--url`.
 - Only `fetch` is recorded. `XMLHttpRequest` (the default of axios), IndexedDB, and timers are not, so a race between them is not replayed.
 
 ---
@@ -163,7 +166,7 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 
 - **`axtape_layout_audit` payload**: **209 tokens** (identifies both `#sticky-promo` occluding `[data-testid="checkout-submit"]` and `#coupon-card` clipping `[data-testid="apply-discount"]` in 1 call)
 - **Full `axtape@1` flight tape**: **326 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
-- **`@axtape/core/recorder` production bundle**: **2,559 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
+- **`@axtape/core/recorder` production bundle**: **2,545 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
 - **`@axtape/core/vite` production overhead**: **0 B** verified in `vite build`
 
 ---

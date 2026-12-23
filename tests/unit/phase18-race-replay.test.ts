@@ -8,6 +8,7 @@ import {
   MAX_IDLE_MS,
   buildTimeline,
   parseExpectation,
+  resolveDestination,
   resolveStartUrl,
 } from '../../dist/repro/timeline.js';
 import type { AxTapeEvent, AxTapeV1 } from '../../dist/core/index.js';
@@ -93,6 +94,49 @@ describe('Phase 18: replay timeline', () => {
       buildTimeline(tape).flatMap(i => ('response' in i ? [i.response.required] : []));
     expect(required(tapeOf(events))).toEqual([true, true]);
     expect(required(tapeOf(events, { droppedEvents: 4 }))).toEqual([false, true]);
+    // Before 0.4 a tape did not say so. A buffer of 60 or 80 events that is full gives it away.
+    const full = [net(1100, 500), ...Array.from({ length: 59 }, (_, i) => click(1200 + i, '#b'))];
+    expect(required(tapeOf([click(1000, '#b'), ...full]))).toEqual([true]);
+    expect(required(tapeOf([click(1000, '#b'), ...full.slice(0, 59)]))).toEqual([false]);
+    expect(required(tapeOf([click(1000, '#b'), ...full.slice(0, 59)], { startedAt: '2026-12-23T00:00:00.000Z' }))).toEqual([true]);
+  });
+
+  it('knows after which action of the user a request was sent', () => {
+    const input = (t: number, selector: string): AxTapeEvent => ({ t, kind: 'input', target: { selector, tag: 'input' }, length: 1, redacted: true });
+    const tape = tapeOf([
+      net(90, 90, '/load'),
+      click(100, '#q'),
+      input(200, '#q'), // Part of the click: a checkbox does both at once.
+      input(300, '#q'),
+      { t: 400, kind: 'scroll', container: { selector: 'html', tag: 'html' }, scrollTop: 9, scrollHeight: 900 },
+      { t: 500, kind: 'nav', to: '/' },
+      net(600, 501, '/clicked'), // 1 ms early because of rounding
+      net(601, 351, '/typed'),
+      net(602, 102, '/moved'),
+    ]);
+    const items = buildTimeline(tape);
+    expect(items.flatMap(i => ('step' in i ? [i.action] : []))).toEqual([1, undefined, 2, undefined, 3]);
+    expect(Object.fromEntries(items.flatMap(i => ('response' in i ? [[i.response.key, i.response.after]] : [])))).toEqual({
+      'GET /load': 0,
+      'GET /clicked': 1,
+      'GET /typed': 1,
+      'GET /moved': 3,
+    });
+  });
+
+  it('leaves out the click that a label makes, but no click of the user', () => {
+    const on = (t: number, selector: string, tag: string): AxTapeEvent => ({ t, kind: 'click', target: { selector, tag }, point: { x: 1, y: 1 } });
+    const selectors = (events: AxTapeEvent[]) =>
+      buildTimeline(tapeOf(events)).map(i => ('step' in i && i.step.kind === 'click' ? i.step.target.selector : ''));
+    expect(selectors([on(0, 'label.terms', 'label'), on(1, '#terms', 'input')])).toEqual(['label.terms']);
+    // Clicks that a busy page handled one right after the other.
+    expect(selectors([on(0, '#a', 'button'), on(1, '#b', 'button')])).toEqual(['#a', '#b']);
+    expect(selectors([on(0, '#a', 'input'), on(0, '#a', 'input')])).toEqual(['#a', '#a']);
+    expect(selectors([on(0, 'label.terms', 'label'), on(90, '#terms', 'input')])).toEqual(['label.terms', '#terms']);
+  });
+
+  it('leaves out what never reached the network', () => {
+    expect(brief(tapeOf([click(0, '#a'), net(5, 1, 'text/plain,x'), net(6, 1, 'https://a.b/uuid')]))).toEqual([['#a', 0]]);
   });
 });
 
@@ -117,6 +161,26 @@ describe('Phase 18: start URL', () => {
     expect(resolveStartUrl(tape)).toBe('https://shop.example.com/list');
     expect(resolveStartUrl({ ...tape, startUrl: undefined })).toBe('https://shop.example.com/detail');
     expect(resolveStartUrl({ ...tape, startUrl: 'http://localhost/a?x=1&y=[REDACTED]' })).toBe('http://localhost/a?x=1');
+  });
+
+  it('replays a page of an app without a web origin on a given server only', () => {
+    const inApp = (startUrl: string) => ({ ...tape, startUrl });
+    expect(() => resolveStartUrl(inApp('null/detail'))).toThrow(/without a web origin.*--url/);
+    expect(resolveStartUrl(inApp('null/detail'), 'http://127.0.0.1:5173')).toBe('http://127.0.0.1:5173/detail');
+    expect(resolveStartUrl(inApp('null/app/www/index.html#/a'), 'http://127.0.0.1:5173')).toBe('http://127.0.0.1:5173/#/a');
+    expect(resolveStartUrl(inApp('https://a.b/list.html'), 'http://127.0.0.1:5173')).toBe('http://127.0.0.1:5173/list.html');
+  });
+
+  it('finds the local page of a recorded move', () => {
+    const move = (to: string, start = 'http://127.0.0.1:5173/list') => resolveDestination(tape, start, to);
+    expect(move('https://shop.example.com/detail?id=[REDACTED]&a=[REDACTED]#/x')).toEqual({
+      place: ['/detail', '#/x', 'id&a'],
+      url: 'http://127.0.0.1:5173/detail#/x',
+    });
+    expect(move('/detail').place).toEqual(['/detail', '', '']);
+    expect(move('null/detail').url).toBe('http://127.0.0.1:5173/detail');
+    // The replay runs the recorded start page somewhere else.
+    expect(move('https://shop.example.com/list', 'http://127.0.0.1:5173/demo?x=1').url).toBe('http://127.0.0.1:5173/demo');
   });
 });
 
@@ -146,9 +210,10 @@ describe('Phase 18: exported Playwright test', () => {
       ignoreRequests: ['/collect'],
     });
     expect(spec).toContain(
-      "    { request: 'GET /api/search', ms: 600, turn: 3 },\n    { request: 'GET /api/search', ms: 60, turn: 2 },\n  ];",
+      "    { request: 'GET /api/search', after: 1, ms: 600, turn: 3 },\n" +
+        "    { request: 'GET /api/search', after: 2, ms: 60, turn: 2 },\n  ];",
     );
-    expect(spec).toContain("await step(1, 'click #b', 80, () => page.locator('#b').first().click());");
+    expect(spec).toContain("await step(1, 'click #b', 80, () => { action = 2; return page.locator('#b').first().click(); });");
     expect(spec).toContain("await waitForTurn(4, 'the end of the tape');");
     expect(spec).toContain("await expect(page.locator('#out').first()).toHaveText('b\\'s');");
     expect(spec).toContain("page.goto('http://127.0.0.1:5173/', { waitUntil: 'networkidle' })");

@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from 'playwright-core';
-import type { RecordedResponse } from './timeline.js';
+import { reportMoves } from './page-functions.js';
+import type { RecordedResponse, TimelineItem } from './timeline.js';
 
 interface LiveRequest {
   /** When the page sent it, on the clock of `performance.now()`. */
@@ -10,6 +11,8 @@ interface LiveRequest {
   released: boolean;
   /** The answer was read to its end, or the request failed or was aborted. */
   finished: boolean;
+  /** The page got the answer from a service worker, which cannot be held back. */
+  bypassed: boolean;
 }
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -26,6 +29,7 @@ export async function waitUntil(done: () => boolean, timeoutMs: number): Promise
 /** Requests that stay open by design never tell whether a page has settled. */
 const OPEN_ENDED = new Set(['EventSource', 'WebSocket', 'Media', 'Ping']);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MOVED = '__axtapeMoved';
 
 /**
  * Holds the answer of every recorded `fetch` in the page until the replay hands it over.
@@ -36,36 +40,49 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 export class ResponseGate {
   /** `fetch` calls of the page that are not on the tape. They were not delayed. */
   unrecorded = 0;
+  /** Number of the last action that began. A request of a later action is not expected yet. */
+  action = 0;
   private readonly live = new Map<string, LiveRequest>();
   private readonly paired = new Map<RecordedResponse, LiveRequest>();
   private readonly unpaired: RecordedResponse[];
+  /** Numbers of the recorded back and forward moves. The page can make them by itself. */
+  private readonly moves: ReadonlySet<number>;
   /** Answers that arrived before the browser announced their request. */
   private readonly early = new Map<string, string>();
 
   private constructor(
     private readonly cdp: CDPSession,
     private readonly mainFrameId: string,
-    recorded: readonly RecordedResponse[],
+    timeline: readonly TimelineItem[],
   ) {
-    this.unpaired = [...recorded].sort((a, b) => a.seq - b.seq);
+    this.unpaired = timeline
+      .flatMap(item => ('response' in item ? [item.response] : []))
+      .sort((a, b) => a.seq - b.seq);
+    this.moves = new Set(
+      timeline.flatMap(item => ('step' in item && item.step.kind === 'nav' ? [item.action!] : [])),
+    );
   }
 
-  static async attach(page: Page, recorded: readonly RecordedResponse[]): Promise<ResponseGate> {
+  static async attach(page: Page, timeline: readonly TimelineItem[]): Promise<ResponseGate> {
     const cdp = await page.context().newCDPSession(page);
     const { frameTree } = await cdp.send('Page.getFrameTree');
-    const gate = new ResponseGate(cdp, frameTree.frame.id, recorded);
+    const gate = new ResponseGate(cdp, frameTree.frame.id, timeline);
 
     cdp.on('Network.requestWillBeSent', e => {
       if (e.redirectResponse || OPEN_ENDED.has(e.type ?? '') || !/^https?:/.test(e.request.url)) return;
       const isPageFetch = e.type === 'Fetch' && e.frameId === gate.mainFrameId;
       gate.onSent(e.requestId, isPageFetch && `${e.request.method} ${new URL(e.request.url).pathname}`);
     });
-    const onFinished = (e: { requestId: string }) => {
+    cdp.on('Network.loadingFinished', e => {
+      const request = gate.live.get(e.requestId);
+      if (!request) return;
+      request.finished = true;
+      request.bypassed = !request.released && !request.heldAnswer;
+    });
+    cdp.on('Network.loadingFailed', e => {
       const request = gate.live.get(e.requestId);
       if (request) request.finished = true;
-    };
-    cdp.on('Network.loadingFinished', onFinished);
-    cdp.on('Network.loadingFailed', onFinished);
+    });
     cdp.on('Fetch.requestPaused', e => {
       if (!e.networkId || e.frameId !== gate.mainFrameId || REDIRECTS.has(e.responseStatusCode ?? 0)) {
         void gate.resume(e.requestId);
@@ -76,6 +93,14 @@ export class ResponseGate {
       }
     });
 
+    // The same session tells of moves and of requests, so their order is known.
+    cdp.on('Runtime.bindingCalled', e => {
+      if (e.name === MOVED && gate.moves.has(gate.action + 1)) gate.action++;
+    });
+    await cdp.send('Runtime.enable');
+    await cdp.send('Runtime.addBinding', { name: MOVED });
+    await page.addInitScript(reportMoves, MOVED);
+
     await cdp.send('Network.enable');
     await cdp.send('Fetch.enable', {
       patterns: [{ urlPattern: '*', resourceType: 'Fetch', requestStage: 'Response' }],
@@ -84,8 +109,13 @@ export class ResponseGate {
   }
 
   private onSent(id: string, fetchKey: string | false): void {
-    const index = fetchKey ? this.unpaired.findIndex(r => r.key === fetchKey) : -1;
-    const request: LiveRequest = { sentAt: performance.now(), released: index < 0, finished: false };
+    const index = fetchKey ? this.unpaired.findIndex(r => r.key === fetchKey && r.after <= this.action) : -1;
+    const request: LiveRequest = {
+      sentAt: performance.now(),
+      released: index < 0,
+      finished: false,
+      bypassed: false,
+    };
     this.live.set(id, request);
     if (index >= 0) this.paired.set(this.unpaired.splice(index, 1)[0]!, request);
     else if (fetchKey) this.unrecorded++;
@@ -108,6 +138,17 @@ export class ResponseGate {
   /** The request the page sent for this entry of the tape, if it has sent it. */
   find(recorded: RecordedResponse): LiveRequest | undefined {
     return this.paired.get(recorded);
+  }
+
+  /** Entries for which a request may still come, among those that `matches` accepts. */
+  open(matches: (recorded: RecordedResponse) => boolean): RecordedResponse[] {
+    return this.unpaired.filter(matches);
+  }
+
+  /** Give up an entry, so that no later request takes it. */
+  retire(recorded: RecordedResponse): void {
+    const index = this.unpaired.indexOf(recorded);
+    if (index >= 0) this.unpaired.splice(index, 1);
   }
 
   /** Hand the answer to the page and let the page read it before the replay goes on. */

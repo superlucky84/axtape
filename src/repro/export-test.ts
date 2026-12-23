@@ -1,6 +1,10 @@
 import type { AxTapeV1 } from '../core/index.js';
+import { findEntry, goToEntry, placeholderFor } from './page-functions.js';
 import {
+  MAX_TIMER_MS,
   buildTimeline,
+  isSentBefore,
+  resolveDestination,
   resolveStartUrl,
   type Expectation,
   type StepEvent,
@@ -14,6 +18,14 @@ export interface GenerateTestOptions {
   ignoreRequests?: readonly string[];
 }
 
+/** What a replay found out about the local app. */
+interface ReplayFindings {
+  /** Positions in `tape.events` of the requests that the page did not send. */
+  omit?: ReadonlySet<number>;
+  /** Positions of the clicks whose target the pointer has to reach before their turn. */
+  hoverFirst?: ReadonlySet<number>;
+}
+
 // A tape comes from someone else's browser, so none of its values may end up as code.
 const quoted = (value: unknown) =>
   `'${String(value)
@@ -22,25 +34,34 @@ const quoted = (value: unknown) =>
     .replace(/[\r\n\u2028\u2029]+/g, ' ')}'`;
 const inComment = (value: unknown) => String(value).replace(/\s+/g, ' ');
 const integer = (value: unknown, fallback = 0) => Math.round(Number(value) || fallback);
+/** Source of a function that runs in the page, indented like the code around it. */
+const source = (fn: (...args: never[]) => unknown, indent: string) =>
+  fn.toString().replace(/\n(?: {4})*/g, line => `\n${indent}${'  '.repeat((line.length - 1) / 4)}`);
 
-const ACTION_KINDS = new Set(['click', 'tap', 'input', 'scroll', 'nav']);
+type StepItem = Extract<TimelineItem, { step: StepEvent }>;
+type ClickEvent = Extract<StepEvent, { kind: 'click' | 'tap' }>;
 
-function inputAction(ev: Extract<StepEvent, { kind: 'input' }>): string {
-  const dummy = 'a'.repeat(Math.min(Math.max(integer(ev.length), 1), 24));
-  return `page.locator(${quoted(ev.target.selector)}).first().fill('${dummy}')`;
-}
+const typeAction = (ev: Extract<StepEvent, { kind: 'input' }>) =>
+  `type(${quoted(ev.target.selector)}, ${integer(ev.length)})`;
 
-function scrollAction(ev: Extract<StepEvent, { kind: 'scroll' }>): string {
-  return `page.locator(${quoted(ev.container.selector)}).first().evaluate((el, top) => { el.scrollTop = top; }, ${integer(ev.scrollTop)})`;
-}
+const scrollAction = (ev: Extract<StepEvent, { kind: 'scroll' }>) =>
+  `page.locator(${quoted(ev.container.selector)}).first().evaluate((el, top) => { el.scrollTop = top; }, ${integer(ev.scrollTop)})`;
 
-/** Steps only: nothing on the tape depends on when a response arrives. */
-function plainSteps(items: TimelineItem[]): string[] {
+const TYPE_HELPER = [
+  `  // The tape has the length of what was typed, not the text.`,
+  `  const type = async (selector, length) => {`,
+  `    const field = page.locator(selector).first();`,
+  `    const value = await field.evaluate(${source(placeholderFor, '    ')}, length);`,
+  `    if (typeof value === 'number') await field.selectOption({ index: value });`,
+  `    else if (value !== null) await field.fill(value);`,
+  `  };`,
+];
+
+/** Steps only: nothing on the tape depends on when a response arrives, or on who moved the page. */
+function plainSteps(items: StepItem[]): string[] {
   const lines: string[] = [];
   let stepIdx = 0;
-  for (const item of items) {
-    if (!('step' in item)) continue;
-    const ev = item.step;
+  for (const { step: ev } of items) {
     if (ev.kind === 'click' || ev.kind === 'tap') {
       const varName = `target_${stepIdx++}`;
       lines.push(
@@ -51,7 +72,7 @@ function plainSteps(items: TimelineItem[]): string[] {
         `  await ${varName}.click();`,
       );
     } else if (ev.kind === 'input') {
-      lines.push(`  await ${inputAction(ev)};`);
+      lines.push(`  await ${typeAction(ev)};`);
     } else if (ev.kind === 'scroll') {
       lines.push(`  await ${scrollAction(ev)};`);
     }
@@ -59,51 +80,59 @@ function plainSteps(items: TimelineItem[]): string[] {
   return lines;
 }
 
-function timedAction(ev: StepEvent): { what: string; action: string } {
-  if (ev.kind === 'nav') {
-    const path = new URL(ev.to, 'http://localhost').pathname;
-    return {
-      what: `back to ${path}`,
-      action: `async () => {
-    // A click before may have caused this move already.
-    const isThere = (url: URL) => url.pathname === ${quoted(path)};
-    await page.waitForURL(isThere, { timeout: 500 }).catch(() => page.goBack());
-    await page.waitForURL(isThere);
-  }`,
-    };
-  }
-  if (ev.kind === 'input') return { what: `input ${ev.target.selector}`, action: `() => ${inputAction(ev)}` };
-  if (ev.kind === 'scroll') return { what: `scroll ${ev.container.selector}`, action: `() => ${scrollAction(ev)}` };
-  const { selector } = (ev as Extract<StepEvent, { kind: 'click' | 'tap' }>).target;
-  return { what: `click ${selector}`, action: `() => page.locator(${quoted(selector)}).first().click()` };
-}
-
 /** Steps and responses take turns as they do in `replayTape()`. */
-function timedSteps(items: TimelineItem[], url: string): string[] {
-  const firstStep = items.findIndex(item => 'step' in item);
-  const firstStepAt = items.slice(0, firstStep + 1).reduce((sum, item) => sum + item.waitMs + item.skippedMs, 0);
-  let at = 0;
+function timedSteps(tape: AxTapeV1, items: TimelineItem[], url: string, hoverFirst?: ReadonlySet<number>): string[] {
+  const actions = items.flatMap((item, turn) => ('step' in item && item.action ? [{ turn, t: item.t }] : []));
+  const firstStep = items.find(item => 'step' in item);
+  const moves = items.flatMap(item => ('step' in item && item.step.kind === 'nav' ? [item.action!] : []));
   let longest = 0;
   let total = 0;
   let racesWithLoad = false;
   const responses: Array<{ seq: number; line: string }> = [];
   const steps: string[] = [];
+
+  const run = ({ id, step: ev, action }: StepItem, afterInput: boolean): { what: string; code: string; hover?: string } => {
+    const begin = action ? `action = ${action}; ` : '';
+    if (ev.kind === 'nav') {
+      const { place, url: address } = resolveDestination(tape, url, ev.to);
+      return {
+        what: `move to ${place[0]}${place[1]}`,
+        // Typing does not move a page, so then the move follows at once.
+        code: `() => move(${action}, [${place.map(quoted).join(', ')}], ${quoted(address)}, ${afterInput ? 1 : 500})`,
+      };
+    }
+    if (ev.kind === 'input') {
+      return { what: `input ${ev.target.selector}`, code: `() => { ${begin}return ${typeAction(ev)}; }` };
+    }
+    if (ev.kind === 'scroll') return { what: `scroll ${ev.container.selector}`, code: `() => ${scrollAction(ev)}` };
+    const { selector } = (ev as ClickEvent).target;
+    return {
+      what: `click ${selector}`,
+      code: `() => { ${begin}return page.locator(${quoted(selector)}).first().click(); }`,
+      ...(hoverFirst?.has(id) ? { hover: selector } : {}),
+    };
+  };
+
   items.forEach((item, turn) => {
-    at += item.waitMs + item.skippedMs;
-    longest = Math.max(longest, item.waitMs + item.skippedMs);
-    total += item.waitMs + item.skippedMs;
+    const gap = item.waitMs + Math.min(item.skippedMs, MAX_TIMER_MS);
+    longest = Math.max(longest, gap);
+    total += gap;
     if ('response' in item) {
-      const { key, durationMs, seq } = item.response;
-      longest = Math.max(longest, durationMs);
-      // Sent before the first step and answered after it.
-      if (firstStep >= 0 && turn > firstStep && at - durationMs < firstStepAt) racesWithLoad = true;
+      const { response } = item;
+      longest = Math.max(longest, response.durationMs);
+      if (firstStep && item.t > firstStep.t && response.startedAt < firstStep.t) racesWithLoad = true;
+      const before = actions.find(action => isSentBefore(response, action));
       responses.push({
-        seq,
-        line: `    { request: ${quoted(key)}, ms: ${integer(durationMs)}, turn: ${turn} },`,
+        seq: response.seq,
+        line:
+          `    { request: ${quoted(response.key)}, after: ${response.after}, ` +
+          `${before && before.turn < turn ? `before: ${before.turn}, ` : ''}ms: ${integer(response.durationMs)}, turn: ${turn} },`,
       });
     } else {
-      const { what, action } = timedAction(item.step);
-      steps.push(`  await step(${turn}, ${quoted(what)}, ${integer(item.waitMs)}, ${action});`);
+      const previous = items[turn - 1];
+      const { what, code, hover } = run(item, Boolean(previous && 'step' in previous && previous.step.kind === 'input'));
+      const pointer = hover === undefined ? '' : `, ${quoted(hover)}`;
+      steps.push(`  await step(${turn}, ${quoted(what)}, ${integer(item.waitMs)}, ${code}${pointer});`);
     }
   });
   responses.sort((a, b) => a.seq - b.seq);
@@ -113,23 +142,63 @@ function timedSteps(items: TimelineItem[], url: string): string[] {
     ``,
     `  // Clicks and fetch responses take turns in the recorded order and with the recorded delays.`,
     `  let turn = 0;`,
-    `  const waitForTurn = (n: number, what: string) =>`,
+    `  // How many clicks, inputs and moves have begun.`,
+    `  let action = 0;`,
+    `  const waitForTurn = (n, what) =>`,
     `    expect`,
-    `      .poll(() => turn, { message: \`turn of: \${what}\`, intervals: [10], timeout: ${integer(longest) + 10_000} })`,
+    `      .poll(() => (responses.some(r => r.before <= n) ? 'a request that comes first' : turn), {`,
+    `        message: \`turn of: \${what}\`,`,
+    `        intervals: [10],`,
+    `        timeout: ${integer(longest) + 10_000},`,
+    `      })`,
     `      .toBe(n);`,
-    `  const step = async (n: number, what: string, delayMs: number, action: () => Promise<unknown>) => {`,
+    `  const step = async (n, what, delayMs, run, hoverFirst) => {`,
+    ...(hoverFirst?.size
+      ? [
+          `    // On its way to a click, the pointer may make the page send a request.`,
+          `    if (hoverFirst) void page.locator(hoverFirst).first().hover({ timeout: 5000 }).catch(() => {});`,
+        ]
+      : []),
     `    await waitForTurn(n, what);`,
     `    await page.waitForTimeout(delayMs);`,
-    `    await action();`,
+    `    await run();`,
     `    turn++;`,
     `  };`,
+    ...(items.some(item => 'step' in item && item.step.kind === 'input') ? TYPE_HELPER : []),
+    ...(moves.length
+      ? [
+          `  // Back and forward moves, by the page itself after a click or a response, or else by the test.`,
+          `  const moves = [${moves.join(', ')}];`,
+          `  await page.exposeFunction('axtapeMoved', () => {`,
+          `    if (moves.includes(action + 1)) action++;`,
+          `  });`,
+          `  await page.addInitScript(() => {`,
+          `    if (self === top) addEventListener('popstate', () => window.axtapeMoved(), true);`,
+          `  });`,
+          `  const move = async (n, place, url, patience) => {`,
+          `    const wait = timeout => expect.poll(() => action >= n, { intervals: [10], timeout }).toBe(true);`,
+          `    const hasMoved = await wait(patience).then(() => true, () => false);`,
+          `    if (hasMoved) return;`,
+          `    const entry = await page.evaluate(${source(findEntry, '    ')}, place);`,
+          `    if (entry) {`,
+          `      await page.evaluate(${source(goToEntry, '      ')}, entry.key);`,
+          `      await wait(5000);`,
+          `    } else {`,
+          `      action = n;`,
+          `      await page.goto(url);`,
+          `    }`,
+          `  };`,
+        ]
+      : []),
+    `  // \`after\`: the action that comes before the request, \`before\`: the turn that has to wait for it.`,
     `  const responses = [`,
     ...responses.map(r => r.line),
     `  ];`,
     `  await page.route('**/*', async route => {`,
     `    const request = route.request();`,
     `    const key = \`\${request.method()} \${new URL(request.url()).pathname}\`;`,
-    `    const index = request.resourceType() === 'fetch' ? responses.findIndex(r => r.request === key) : -1;`,
+    `    const isPageFetch = request.resourceType() === 'fetch' && request.frame() === page.mainFrame();`,
+    `    const index = responses.findIndex(r => isPageFetch && r.request === key && r.after <= action);`,
     `    if (index < 0) return route.fallback();`,
     `    const [recorded] = responses.splice(index, 1);`,
     `    const [response] = await Promise.all([route.fetch(), page.waitForTimeout(recorded.ms)]);`,
@@ -150,26 +219,42 @@ export function generatePlaywrightTest(
   targetUrl?: string,
   options: GenerateTestOptions = {},
 ): string {
+  return renderTest(tape, targetUrl, options);
+}
+
+export function renderTest(
+  tape: AxTapeV1,
+  targetUrl?: string,
+  options: GenerateTestOptions & ReplayFindings = {},
+): string {
   const url = resolveStartUrl(tape, targetUrl);
   const width = integer(tape.env.viewport.width, 1280);
   const height = integer(tape.env.viewport.height, 720);
   const items = buildTimeline(tape, options.ignoreRequests, item =>
-    'response' in item ? item.response.required : ACTION_KINDS.has(item.step.kind),
+    'response' in item
+      ? item.response.required && !options.omit?.has(item.response.id)
+      : item.step.kind !== 'viewport',
   );
-  const isTimed = items.some(item => 'response' in item);
+  const steps = items.filter((item): item is StepItem => 'step' in item);
+  const isTimed = steps.length < items.length || steps.some(({ step }) => step.kind === 'nav');
 
   const lines: string[] = [
+    `// @ts-nocheck: generated code, a part of which runs in the page`,
     `import { test, expect } from '@playwright/test';`,
     ``,
     `// Auto-generated from axtape@1 flight tape: ${inComment(tape.id)}`,
     `// Recorded environment: ${inComment(tape.env.userAgentFamily)} (${width}x${height})`,
     `test(${quoted(`regression: ${tape.note || tape.id}`)}, async ({ page }) => {`,
-    `  const consoleErrors: string[] = [];`,
+    `  const consoleErrors = [];`,
     `  page.on('pageerror', err => consoleErrors.push(err.message));`,
     `  await page.setViewportSize({ width: ${width}, height: ${height} });`,
     ...(isTimed
-      ? timedSteps(items, url)
-      : [`  await page.goto(${quoted(url)}, { waitUntil: 'networkidle' });`, ...plainSteps(items)]),
+      ? timedSteps(tape, items, url, options.hoverFirst)
+      : [
+          ...(steps.some(({ step }) => step.kind === 'input') ? TYPE_HELPER : []),
+          `  await page.goto(${quoted(url)}, { waitUntil: 'networkidle' });`,
+          ...plainSteps(steps),
+        ]),
   ];
 
   if (options.expect) {

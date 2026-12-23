@@ -45,7 +45,7 @@ export interface RecorderTapeV1 {
   startedAt: string;
   /** Redacted page URL a replay starts from: where the oldest event in `events` happened. */
   startUrl: string;
-  /** How many older events the ring buffer discarded. Absent when `events` is complete. */
+  /** How many older events the ring buffer or `clear()` discarded. Absent when `events` is complete. */
   droppedEvents?: number;
   note?: string;
   env: {
@@ -89,7 +89,9 @@ const PII_REGEXES: RegExp[] = [
 ];
 
 export function redactPii(text: string, maxLen = 160): string {
-  let s = text;
+  // Whole words up to 5,000 characters: the patterns take seconds on a long data URL.
+  // The patterns take seconds on a long data URL. Whole words only, so that no token is cut in two.
+  let s = text[5e3] ? text.slice(0, 5e3).replace(/\S*$/, '') : text;
   for (const re of PII_REGEXES) s = s.replace(re, '[REDACTED]');
   s = s.replace(/\s+/g, ' ').trim();
   return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
@@ -100,7 +102,7 @@ export function redactProdUrl(raw: string): string {
     const u = new URL(raw, 'http://localhost');
     const query = [...u.searchParams.keys()].map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
     // `#/users/1` is the page of a hash router. Any other hash may hold a token.
-    return u.origin + u.pathname + (query && `?${query}`) + (u.hash.match(/^#!?\/[^?]*/) ?? '');
+    return u.origin + u.pathname + (query && `?${query}`) + (u.hash.match(/^#!?\/[^#?=]*/) ?? '');
   } catch {
     return raw.split('?')[0] || raw;
   }
@@ -279,21 +281,23 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
       if (options.captureFetch !== false && typeof win.fetch === 'function') {
         const origFetch = win.fetch.bind(win);
         const hangMs = options.hangingRequestMs ?? 10_000;
-        const timers = new Set<ReturnType<typeof setTimeout>>();
         win.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-          const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-          const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
-          const path = safePath(raw, win.location.href);
+          // A string or a `URL` has neither of the two.
+          const { url, method: given } = input as Request;
+          const method = (init?.method || given || 'GET').toUpperCase();
+          const path = safePath(url || `${input}`, doc.baseURI);
+          // `data:` and `blob:` URLs hold values and never reach the network.
+          if (path[0] !== '/') return origFetch(input, init);
           const seq = sent++;
           const t0 = t();
-          let tm: ReturnType<typeof setTimeout> | undefined;
-          if (Number.isFinite(hangMs) && hangMs > 0) {
-            tm = setTimeout(() => {
-              if (tm) timers.delete(tm);
-              pushAn({ code: 'HANGING_REQUEST', severity: 'error', detail: redactPii(`${method} ${path} pending >${hangMs}ms`) });
-            }, hangMs);
-            timers.add(tm);
-          }
+          const timer =
+            hangMs > 0 && hangMs < Infinity
+              ? setTimeout(() => {
+                  if (running) {
+                    pushAn({ code: 'HANGING_REQUEST', severity: 'error', detail: redactPii(`${method} ${path} pending >${hangMs}ms`) });
+                  }
+                }, hangMs)
+              : undefined;
           try {
             const res = await origFetch(input, init);
             pushEv({ t: t(), kind: 'network', seq, method, path, status: res.status, durationMs: t() - t0, ok: res.ok });
@@ -306,15 +310,10 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
             pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: redactPii(`${method} ${path}: ${String(err)}`) });
             throw err;
           } finally {
-            if (tm) {
-              clearTimeout(tm);
-              timers.delete(tm);
-            }
+            clearTimeout(timer);
           }
         }) as typeof fetch;
         cleanups.push(() => {
-          for (const id of timers) clearTimeout(id);
-          timers.clear();
           win.fetch = origFetch;
         });
       }
@@ -327,7 +326,8 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
     },
 
     clear() {
-      events.length = urls.length = anomalies.length = dropped = 0;
+      dropped += events.length;
+      events.length = urls.length = anomalies.length = 0;
       startUrl = here() || undefined;
     },
 

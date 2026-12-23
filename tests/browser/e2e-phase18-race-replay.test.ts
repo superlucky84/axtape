@@ -9,6 +9,7 @@ import { replayTape } from '../../dist/repro/index.js';
 import type { AxTapeV1 } from '../../dist/core/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
 import { startRaceApp, type Fix, type RaceApp } from './race-app.js';
+import { showsText } from './replay-app.js';
 
 const EXPECT_B = { selector: '#out', text: 'b' };
 const execFileAsync = promisify(execFile);
@@ -47,15 +48,16 @@ describe.concurrent('Phase 18 E2E: race replay', { timeout: 90_000 }, () => {
 
   /** Click a, then b. The answer to a arrives last and replaces the newer one. */
   async function recordStaleSearch(app: RaceApp): Promise<AxTapeV1> {
-    app.delays = { a: 500, b: 60 };
-    const { tape, shown } = await record(app, async page => {
+    const answerA = app.hold('a');
+    const { tape } = await record(app, async page => {
       await page.click('#a');
       await page.waitForTimeout(80);
       await page.click('#b');
-      await page.waitForTimeout(700);
+      await showsText(page, 'b');
+      await page.waitForTimeout(150);
+      answerA();
+      await showsText(page, 'a');
     });
-    expect(shown).toBe('a');
-    app.delays = {}; // a local server answers at once
     return tape;
   }
 
@@ -88,10 +90,10 @@ describe.concurrent('Phase 18 E2E: race replay', { timeout: 90_000 }, () => {
 
   it('makes a click wait for the response that came before it', async ctx => {
     const app = await open(ctx);
-    app.delays = { a: 200 };
     const { tape, shown } = await record(app, async page => {
       await page.click('#a');
-      await page.waitForTimeout(400);
+      await showsText(page, 'a');
+      await page.waitForTimeout(100);
       await page.click('#clear');
     });
     expect(shown).toBe('cleared');
@@ -102,15 +104,14 @@ describe.concurrent('Phase 18 E2E: race replay', { timeout: 90_000 }, () => {
 
   it('makes a response wait for the click that came before it', async ctx => {
     const app = await open(ctx);
-    app.delays = { a: 500 };
-    const { tape, shown } = await record(app, async page => {
+    const answerA = app.hold('a');
+    const { tape } = await record(app, async page => {
       await page.click('#a');
-      await page.waitForTimeout(60);
       await page.click('#clear');
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(100);
+      answerA();
+      await showsText(page, 'a');
     });
-    expect(shown).toBe('a');
-    app.delays = {};
     const result = await replayTape(tape, { url: app.url, expect: { selector: '#out', text: 'cleared' } });
     expect(result).toMatchObject({ status: 'REPRODUCED', expectation: { actual: 'a' } });
   });

@@ -99,7 +99,7 @@ export interface AxTapeV1 {
   startedAt?: string;
   /** Redacted page URL a replay starts from: where the oldest event in `events` happened. Absent in tapes made before 0.4. */
   startUrl?: string;
-  /** How many older events the ring buffer discarded. Absent when `events` is complete. */
+  /** How many older events the ring buffer or `clear()` discarded. Absent when `events` is complete. */
   droppedEvents?: number;
   note?: string;
   env: AxTapeEnv;

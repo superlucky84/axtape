@@ -13,7 +13,10 @@ if (!tapePath || tapePath.startsWith('-')) {
   process.exit(1);
 }
 
-const result = await replayTape(tapePath, readReplayOptions(getArg));
+const result = await replayTape(tapePath, {
+  ...readReplayOptions(getArg),
+  onWait: message => console.error(message),
+});
 
 console.log(JSON.stringify(result, null, 2));
 if (result.status === 'DIVERGED') {

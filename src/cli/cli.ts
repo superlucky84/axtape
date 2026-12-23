@@ -600,7 +600,7 @@ if (subcommand === 'agents' || subcommand === 'agents-help' || subcommand === 'a
     );
   }
   try {
-    const result = await replayTape(tapePath, options);
+    const result = await replayTape(tapePath, { ...options, onWait: message => console.error(message) });
     console.log(JSON.stringify(result, null, 2));
     if (result.status === 'DIVERGED') process.exit(2);
     process.exit(0);

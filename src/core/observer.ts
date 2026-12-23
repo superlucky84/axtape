@@ -179,7 +179,7 @@ export class LiveObserver {
       record({
         t: this.nowOffset(),
         kind: 'nav',
-        to: redactPath(win.location.href),
+        to: redactUrl(win.location.href),
       });
     };
 
@@ -299,7 +299,9 @@ export class LiveObserver {
         return origFetch(input, init);
       }
       const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
-      const path = redactPath(urlStr);
+      const path = redactPath(urlStr, doc.baseURI);
+      // `data:` and `blob:` URLs hold values and never reach the network.
+      if (!path.startsWith('/')) return origFetch(input, init);
       const seq = this.sentRequests++;
       const t0 = performance.now();
       let hangTimer: ReturnType<typeof setTimeout> | null = null;

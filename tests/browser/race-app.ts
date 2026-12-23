@@ -43,12 +43,15 @@ export interface RaceApp {
   extra: string;
   /** Milliseconds the server takes to answer each search. */
   delays: Record<string, number>;
+  /** Let the search `q` wait until the returned function is called. */
+  hold(q: string): () => void;
   searches: string[];
   close(): Promise<void>;
 }
 
 export async function startRaceApp(): Promise<RaceApp> {
   const recorder = await readFile(path.resolve(process.cwd(), 'dist/recorder/recorder.min.js'));
+  const holds = new Map<string, Promise<void>>();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     if (url.pathname === '/recorder.js') {
@@ -57,7 +60,10 @@ export async function startRaceApp(): Promise<RaceApp> {
     } else if (url.pathname.startsWith('/api/search')) {
       const q = url.searchParams.get('q') ?? '';
       app.searches.push(q);
-      setTimeout(() => {
+      const held = holds.get(q);
+      holds.delete(q);
+      setTimeout(async () => {
+        await held;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({ text: q }));
       }, app.delays[q] ?? 0);
@@ -73,6 +79,11 @@ export async function startRaceApp(): Promise<RaceApp> {
     fix: 'none',
     extra: '',
     delays: {},
+    hold: q => {
+      let release = () => {};
+      holds.set(q, new Promise(resolve => (release = resolve)));
+      return release;
+    },
     searches: [],
     close: () =>
       new Promise(resolve => {

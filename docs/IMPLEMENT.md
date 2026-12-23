@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–16 done (`v0.3.1` Agent Self-Onboarding `axtape agents help`)** — all decisions (`DC-10`–`DC-15`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is ready for release** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -665,7 +665,7 @@ Refs: RQ-25, RQ-6, RQ-7, DC-16
 - [x] Add the three optional fields to `AxTapeV1` and to the recorder's own tape type.
 - [x] Track the URL of every retained event in the production recorder and in `LiveObserver`.
 - [x] Number the requests in the order they were sent (`seq`, found necessary in Phase 19).
-- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: **2,559 B**).
+- [x] Register the recorder's listeners through one helper to stay under the 2,560 B gate (measured: 2,559 B then, **2,545 B** after Phase 19).
 
 ### Baseline Tests
 - [x] Unit tests for both sources: in-place navigation, query and hash redaction, dropped events, time base, pause and resume; plus `clear()`, export before `start()`, and the size gate (`tests/unit/phase17-tape-origin.test.ts`, 15 tests). Undoing each of 11 key lines makes at least one test fail.
@@ -737,15 +737,17 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - Phase 18 complete. Releasing needs the user's approval.
 
 ### Implementation Checklist
-- [x] Concurrent requests to one path, endless streams, redirects, preflights, a click during the first load, debounced input, timers in shortened idle time, aborted requests, dropped connections, iframes, dropped events, and impossible clicks (`tests/browser/e2e-phase19-replay-hardening.test.ts`, 15 tests).
+- [x] Concurrent requests to one path, endless streams, redirects, preflights, a click during the first load, debounced input, timers in shortened idle time, aborted requests, dropped connections, iframes, dropped events, and impossible clicks (`tests/browser/e2e-phase19-replay-hardening.test.ts`, 16 tests).
 - [x] Keep the page of a hash router in recorded URLs and in the replay, which the Lithent side needs for `createHashRouter`.
 - [x] Undo 25 key lines of the replay one by one: every fault makes a test fail.
 - [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, and `CHANGELOG.md`; bump to `0.4.0`.
-- [ ] Review with `doc-driven-reviewer-v1`. The user asked for one review at the end, together with the Lithent side.
+- [x] Review with `doc-driven-reviewer-v1`, once at the end together with the Lithent side, as the user asked. Fix all of its findings (3 critical, 12 warnings, 4 suggestions) with a real Chrome test for each behavior (`tests/browser/e2e-phase19-replay-accuracy.test.ts`, 24 tests): a request takes only an entry that can be its own, waits end in time, tokens behind a hash route are dropped, service workers are noticed, and the exported test agrees with the replay in 9 flows before and after a fix.
+- [x] Let the tests decide when the server answers, so that no recording depends on the speed of the machine.
+- [x] Undo 39 key lines of these fixes one by one: every fault makes a test fail.
 - [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
 
 ### Baseline Tests
-- [x] **107/107 unit** and **47/47 Chrome** tests pass.
+- [x] **116/116 unit** and **72/72 Chrome** tests pass.
 
 ### Exit Criteria
 - npm `latest` is `0.4.0` and the race experiment passes with it.
@@ -760,24 +762,34 @@ Files:
 - `llms.txt` (modified)
 - `package.json` (modified)
 - `skills/axtape/SKILL.md` (modified)
+- `src/cli/cli.ts` (modified)
 - `src/core/observer.ts` (modified)
 - `src/core/ring-buffer.ts` (modified)
 - `src/core/schema.ts` (modified)
 - `src/mcp/index.ts` (modified)
 - `src/recorder/index.ts` (modified)
+- `src/repro/cli.ts` (modified)
+- `src/repro/export-test.ts` (modified)
 - `src/repro/index.ts` (modified)
+- `src/repro/page-functions.ts` (added)
+- `src/repro/response-gate.ts` (modified)
 - `src/repro/timeline.ts` (modified)
 - `tests/browser/e2e-phase18-in-place-navigation.test.ts` (modified)
+- `tests/browser/e2e-phase18-race-replay.test.ts` (modified)
+- `tests/browser/e2e-phase19-replay-accuracy.test.ts` (added)
 - `tests/browser/e2e-phase19-replay-hardening.test.ts` (added)
+- `tests/browser/race-app.ts` (modified)
+- `tests/browser/replay-app.ts` (added)
 - `tests/unit/phase13-v03-hardening.test.ts` (modified)
 - `tests/unit/phase17-tape-origin.test.ts` (modified)
+- `tests/unit/phase18-race-replay.test.ts` (modified)
 - `tests/unit/phase3-recorder.test.ts` (modified)
 
 ---
 
 ## Current Handoff
 
-- **Completed**: Phases 1–18 and the hardening part of Phase 19. `v0.3.1` is on npm.
-- **Next step**: One review of this branch together with the Lithent side, which is implemented (`docs/ax-recorder/` in `superlucky84/lithent`). Then the pull request, the merge, and the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
+- **Completed**: Phases 1–18, and Phase 19 except for the release. The branch is reviewed and the findings are fixed. `v0.3.1` is on npm.
+- **Next step**: The pull request, the merge, and the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.

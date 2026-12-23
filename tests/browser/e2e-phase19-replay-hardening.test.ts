@@ -1,31 +1,16 @@
-import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
+import type { ServerResponse } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { replayTape } from '../../dist/repro/index.js';
 import type { AxTapeV1 } from '../../dist/core/index.js';
 import { resolveChromeExecutable } from './chrome-path.js';
-
-type Api = (url: URL, res: ServerResponse, req: IncomingMessage) => void;
-
-interface App {
-  url: string;
-  api: Api;
-  body: string;
-  /** Paths of the API calls that reached the server. */
-  calls: string[];
-}
-
-const after = (ms: number, fn: () => void) => void setTimeout(fn, ms);
+import { after, answersOnDemand, record as recordIn, showsText, startApp as open, type ReplayApp } from './replay-app.js';
 
 // Every test has its own server, page and tape, so they can run side by side.
 describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () => {
   let browser: Browser;
-  let recorder: Buffer;
 
   beforeAll(async () => {
-    recorder = await readFile(path.resolve(process.cwd(), 'dist/recorder/recorder.min.js'));
     browser = await chromium.launch({
       executablePath: resolveChromeExecutable(),
       headless: true,
@@ -34,66 +19,9 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
   });
   afterAll(() => browser?.close());
 
-  /** `script` runs after the recorder started, with `out`, `on(id, fn)` and `show(text)` in scope. */
-  async function open(
-    { onTestFinished }: TestContext,
-    { html = '', script, api, options = '{}' }: { html?: string; script: string; api: Api; options?: string },
-  ): Promise<App> {
-    const server = http.createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://localhost');
-      if (url.pathname === '/recorder.js') {
-        res.setHeader('Content-Type', 'text/javascript');
-        res.end(recorder);
-      } else if (url.pathname.startsWith('/api/')) {
-        app.calls.push(url.pathname + url.search);
-        app.api(url, res, req);
-      } else {
-        res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        res.end(url.pathname === '/frame' ? `<script>fetch('/api/x?q=frame')</script>` : app.body);
-      }
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-    onTestFinished(
-      () =>
-        new Promise<void>(resolve => {
-          server.close(() => resolve());
-          server.closeAllConnections();
-        }),
-    );
-    const app: App = {
-      url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
-      api,
-      calls: [],
-      body: `<!doctype html><button id="go">go</button><button id="other">other</button>${html}<p id="out"></p>
-<script type="module">
-  import { createFlightRecorder } from '/recorder.js';
-  window.__rec = createFlightRecorder(${options});
-  __rec.start();
-  const out = document.getElementById('out');
-  const show = text => { out.textContent += text; };
-  const on = (id, fn) => { document.getElementById(id).onclick = fn; };
-  ${script}
-</script>`,
-    };
-    return app;
-  }
+  const record = (app: ReplayApp, drive: (page: Page) => Promise<unknown>) => recordIn(browser, app, drive);
 
-  async function record(app: App, drive: (page: Page) => Promise<unknown>) {
-    const page = await browser.newPage();
-    await page.goto(app.url);
-    await page.waitForFunction(() => '__rec' in window);
-    await drive(page);
-    const shown = (await page.textContent('#out')) ?? '';
-    const tape = await page.evaluate(() =>
-      (window as unknown as { __rec: { exportTape: () => AxTapeV1 } }).__rec.exportTape(),
-    );
-    await page.close();
-    const calls = app.calls;
-    app.calls = [];
-    return { tape, shown, calls };
-  }
-
-  const shownIn = async (app: App, tape: AxTapeV1) => {
+  const shownIn = async (app: ReplayApp, tape: AxTapeV1) => {
     const result = await replayTape(tape, { url: app.url, expect: { selector: '#out', text: '?' } });
     return `${result.status} ${result.expectation?.actual}`;
   };
@@ -160,7 +88,7 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Headers', '*');
     };
-    let delay = 250;
+    let delay = 600;
     const other = await open(ctx, {
       script: '',
       api: (_url, res, req) => {
@@ -177,7 +105,7 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
     const { tape, shown } = await record(app, async page => {
       await page.click('#go');
       await page.click('#other');
-      await page.waitForTimeout(500);
+      await showsText(page, '|cors');
     });
     expect(shown).toBe('|cors');
     delay = 0;
@@ -185,15 +113,16 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
   });
 
   it('replays a click made while the page was still loading its data', async ctx => {
+    const server = answersOnDemand();
     const app = await open(ctx, {
-      script: `fetch('/api/x').then(r => r.text()).then(show); on('go', () => show('|'));`,
-      api: (_url, res) => after(500, () => res.end('data')),
+      script: `fetch('/api/x?q=data').then(r => r.text()).then(show); on('go', () => show('|'));`,
+      api: server.api,
     });
-    const { tape, shown } = await record(app, async page => {
+    const { tape } = await record(app, async page => {
       await page.click('#go');
-      await page.waitForTimeout(700);
+      await server.answer('data');
+      await showsText(page, '|data');
     });
-    expect(shown).toBe('|data');
     app.api = (_url, res) => void res.end('data');
     expect(await shownIn(app, tape)).toBe('REPRODUCED |data');
   });
@@ -203,15 +132,15 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
       html: '<input id="q">',
       script: `let timer; document.getElementById('q').oninput = e => {
         clearTimeout(timer);
-        timer = setTimeout(() => fetch('/api/x?q=' + e.target.value).then(r => r.text()).then(show), 300);
+        timer = setTimeout(() => fetch('/api/x?q=' + e.target.value).then(r => r.text()).then(show), 600);
       };`,
       api: (url, res) => void res.end(`${url.searchParams.get('q')!.length};`),
     });
     const { tape, shown } = await record(app, async page => {
       await page.locator('#q').pressSequentially('abc', { delay: 60 });
-      await page.waitForTimeout(600);
+      await showsText(page, '3;');
       await page.locator('#q').pressSequentially('d');
-      await page.waitForTimeout(600);
+      await showsText(page, '3;4;');
     });
     expect(shown).toBe('3;4;');
     expect(await shownIn(app, tape)).toBe('REPRODUCED 3;4;');
@@ -265,31 +194,36 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
   });
 
   it('does not mistake a request of an iframe for one of the page', async ctx => {
+    const server = answersOnDemand();
     const app = await open(ctx, {
       html: '<iframe src="/frame"></iframe>',
-      script: `on('go', () => fetch('/api/x?q=page').then(r => r.text()).then(show)); on('other', () => show('|'));`,
-      api: (url, res) => after(url.searchParams.get('q') === 'page' ? 200 : 0, () => res.end('page')),
+      script: `on('go', () => { frames[0].fetch('/api/x?q=frame'); fetch('/api/x?q=page').then(r => r.text()).then(show); });
+        on('other', () => show('|'));`,
+      api: server.api,
     });
     const { tape } = await record(app, async page => {
       await page.click('#go');
       await page.click('#other');
-      await page.waitForTimeout(400);
+      await server.answer('page');
+      await showsText(page, '|page');
     });
     app.api = (_url, res) => void res.end('page');
     expect(await shownIn(app, tape)).toBe('REPRODUCED |page');
   });
 
   it('starts in the middle when the ring buffer dropped the first events', async ctx => {
+    const server = answersOnDemand();
     const app = await open(ctx, {
       options: '{ maxEvents: 3 }',
       script: `on('go', () => fetch('/api/x').then(r => r.text()).then(show)); on('other', () => show('|'));`,
-      api: (_url, res) => after(200, () => res.end('x')),
+      api: server.api,
     });
     const { tape } = await record(app, async page => {
       await page.click('#go');
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(120);
       await page.click('#other');
-      await page.waitForTimeout(300);
+      await server.answer();
+      await showsText(page, '|x');
       await page.click('#other');
     });
     expect(tape.droppedEvents).toBe(1);
@@ -332,11 +266,20 @@ describe.concurrent('Phase 19 E2E: replay hardening', { timeout: 60_000 }, () =>
     expect(await shownIn(app, tape)).toBe('REPRODUCED slow;x');
   });
 
+  it('notices an error that comes a moment after the last step', async ctx => {
+    const app = await open(ctx, { script: `on('go', () => setTimeout(() => { throw new Error('late'); }, 300));` });
+    const { tape } = await record(app, async page => {
+      await page.click('#go');
+      await page.waitForTimeout(400);
+    });
+    expect((await replayTape(tape, { url: app.url })).status).toBe('REPRODUCED');
+  });
+
   it('judges the text that stays, not one that shows up in between', async ctx => {
     const app = await open(ctx, {
       script: `on('go', () => {
         setTimeout(() => { out.textContent = 'saving'; }, 600);
-        setTimeout(() => { out.textContent = 'saved'; }, 720);
+        setTimeout(() => { out.textContent = 'saved'; }, 780);
       });`,
       api: (_url, res) => void res.end(),
     });
