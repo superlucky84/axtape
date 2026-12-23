@@ -49,9 +49,12 @@ export interface AxTapeV1 {
   id: string;
   createdAt: string; // ISO-8601
   source: 'dev-live' | 'dev-remote-qr' | 'dev-extension' | 'prod-recorder';
+  startedAt?: string; // ISO-8601 time that every event's `t` counts from (absent before 0.4)
+  startUrl?: string; // redacted URL where the oldest retained event happened (absent before 0.4)
+  droppedEvents?: number; // events discarded by the ring buffer, absent when complete
   note?: string; // optional 1-line redacted human note
   env: {
-    url: string; // origin + pathname (query redacted by default)
+    url: string; // page URL at export time: origin + pathname (query redacted by default)
     userAgentFamily: string; // coarse UA family, e.g., "iOS Safari 18"
     viewport: { width: number; height: number; dpr: number };
     visualViewport?: {
@@ -82,7 +85,7 @@ export type AxTapeEvent =
   | { t: number; kind: 'input'; target: SemanticTarget; length: number; redacted: true }
   | { t: number; kind: 'viewport'; visualHeight: number; keyboardInsetPx: number; focusedOccluded?: boolean }
   | { t: number; kind: 'scroll'; container: SemanticTarget; scrollTop: number; scrollHeight: number }
-  | { t: number; kind: 'network'; method: string; path: string; status: number; durationMs: number; ok: boolean }
+  | { t: number; kind: 'network'; seq?: number; method: string; path: string; status: number; durationMs: number; ok: boolean } // seq: order in which requests were sent (absent before 0.4)
   | { t: number; kind: 'error'; message: string; source?: string; stackTop?: string };
 
 export interface SemanticTarget {
@@ -187,7 +190,7 @@ All MCP errors return `{ code, message, suggested_action }` (e.g., `NO_CONNECTED
 ### 5.2 `axtape repro <tape.json>` (Local Verification & Test Export)
 1. Reads a `axtape@1` JSON file.
 2. Launches Playwright with the exact recorded `viewport` / `dpr` (and simulated `visualViewport` height when reproducing mobile keyboard bugs).
-3. Replays navigation and semantic interactions step-by-step, comparing observed anomalies against the recorded tape (`REPRODUCED` vs `FIXED` vs `DIVERGED`).
+3. Replays semantic interactions and `fetch` responses in the recorded order (§10) and judges the result by `--expect` or by the recorded anomalies (`REPRODUCED`, `FIXED`, `REPLAYED`, or `DIVERGED`).
 4. `--screenshot <path>` captures a real pixel PNG at the anomaly/final step for hybrid visual verification alongside the structured JSON trace.
 5. `--export-test <path>` generates a clean, human-readable `.spec.ts` Playwright regression test with zero runtime dependency on `axtape`.
 
@@ -276,6 +279,23 @@ export interface AxTapeAdapter {
   - *Decision*: Add `axtape agents help [--json]` (and `axtape agents [--json]` alias) implemented in `src/cli/agents-help.ts`, resolving the installed package's `dist/extension`, `skills/axtape/SKILL.md`, and `llms.txt` paths dynamically and printing a compact, step-by-step agent runbook covering (1) `axtape connect <claude|codex|cursor|antigravity>`, (2) skill installation (`npx -y skills add superlucky84/axtape` or direct copy to `~/.agents/skills/axtape/SKILL.md`), (3) stable Chrome extension placement (`~/.axtape/extension` copy or global `npm i -g @axtape/core && axtape extension-path` + `chrome://extensions` Load unpacked instruction for the human), (4) optional Vite `axtape init`, and (5) post-setup usage rules alongside general Chrome extensions.
   - *Rationale*: Lets users delegate the entire axtape setup to their AI coding agent with a single prompt ("Run `npx -y @axtape/core agents help` and set up axtape for me").
   - *Validation*: Phase 16 unit tests (`tests/unit/phase16-agents-help.test.ts`).
+- [x] **DC-16 (Confirmed): Tapes carry `startedAt`, `startUrl`, `droppedEvents`, and `seq` on requests.**
+  - *Decision*: `startedAt` is the ISO-8601 time that every `t` counts from. `startUrl` is the redacted URL where recording started; once the ring buffer drops events, it is the URL where the oldest retained event happened. `droppedEvents` counts the dropped events and is absent when the list is complete. `recorder.clear()` starts over from the current page and counts what it removed, because a request that was in flight belongs to a removed click. `seq` numbers the `network` events in the order the requests were sent; their times are rounded to milliseconds and cannot tell apart requests of one burst. Recorded URLs keep the hash of a hash router (`#/users/1`, up to a `?`, `#`, or `=`) and drop any other hash. A login puts its token there, also behind a hash route (`#/callback#access_token=…`). Requests to `data:` and `blob:` URLs are not recorded: the URL holds the value. All of them are optional in the schema so older tapes stay readable. Both `LiveObserver` and the production recorder write them.
+  - *Rationale*: `env.url` is the URL at *export* time. A tape that goes from `/` to `/detail` with `pushState` was replayed from `/detail`, where its first click target does not exist. `startedAt` lets an adapter that keeps its own event list line it up with the tape without pushing clicks out of the ring buffer.
+  - *Limits*: Query values and the hash other than that of a hash router are not recorded (`RQ-7`), so a page that depends on them has to be given with `--url`.
+  - *Cost*: `recorder.min.js` grows from 2,483 B to **2,545 B** Brotli against the unchanged 2,560 B gate. One helper for all listeners and shorter handling of timers and `fetch` arguments paid for part of it.
+  - *Validation*: Phase 17 unit tests and a real Chrome test.
+- [x] **DC-17 (Confirmed): Races are replayed at the network layer of `repro`.**
+  - *Decision*: `repro` lets the browser send its `fetch` requests to the local server, holds each answer in the browser at its headers (CDP `Fetch` domain, response stage), and hands the answers over by the rules in §10. `route.fetch()` of Playwright would buffer streamed bodies and send the request from Node instead of from the page. Recorded failure statuses are not faked, because a faked `500` would keep a fixed server `REPRODUCED` forever.
+  - *Rationale*: In an experiment with two overlapping searches whose responses arrive in the wrong order, `replayTape()` 0.3.1 reported `CLEAN`; replaying the click intervals alone reproduced the wrong screen 0 out of 10 times; click intervals plus recorded latencies reproduced it 10 out of 10 times.
+  - *Rejected*: Framework adapters that delay loader results. They miss a `fetch` called from a component and require the adapter in the app under test.
+  - *Limits*: The recorder sees `fetch` only. Races between `XMLHttpRequest`, IndexedDB, or timers are not held. A service worker answers without the network, so its answer cannot be held either and the replay ends as `DIVERGED`. A request without an answer at the time of export is not on the tape; if the same click sent another one to the same path, the replay may mix them up. The exported test holds answers with `route.fetch()`, which needs the whole body, so it cannot test an endless stream.
+  - *Validation*: Phase 18 turns the experiment into a real Chrome test, before and after the fix.
+- [x] **DC-18 (Confirmed): `--expect` decides, and `REPLAYED` replaces `CLEAN`.**
+  - *Decision*: `repro tape.json --expect '#out=b'` reports `REPRODUCED` when the text differs at the end of the replay and `FIXED` when it matches. A tape with neither an expectation nor recorded anomalies ends as `REPLAYED`: the steps ran in order and nothing was judged. Tapes with anomalies are judged as before.
+  - *Rationale*: A stale response shows the wrong content without any error, and `CLEAN` reads as "no bug".
+  - *Rejected*: Recording on-screen text to compare with. It puts personal data into production tapes and fails whenever local data differs.
+  - *Validation*: Phase 18 unit and real Chrome tests, including the exported Playwright test.
 
 ---
 
@@ -388,3 +408,19 @@ export interface PinnedTargetContext {
   - `extension/src/auto-attach.ts` (pure helper functions for origin normalization, script ID derivation, and reconciliation — unit-testable without Chrome)
 - Build output: `dist/extension/` (self-contained unpacked Chrome extension ready for `chrome://extensions` Load Unpacked and `playwright-core` E2E tests).
 
+---
+
+## 10. Race Replay Rules (`DC-17`)
+
+1. **Start**: open `startUrl` (or `env.url` in an older tape) without its redacted query values. A `--url` with only an origin replaces the origin; one with its own path or query is used as is. Before the first step, wait until the page has loaded and nothing but held answers has been in flight for 500 ms.
+2. **Turns**: the steps and responses of the tape form one list. Each item waits for the one before it and for the recorded time between them. So the replay keeps the order of responses, and also whether a click came before or after a response. A step also waits for the requests that the page had sent more than 100 ms before it, so that a slow local page does not send them after the click.
+3. **Pairing**: a `fetch` of the page takes the first free entry by `seq` that has the same method and path and that was not sent after a later action. Actions are clicks, inputs, and back and forward moves. So a request that is not on the tape, for example one that the page sent before the recorder started, cannot take the entry of a later click. Query strings are not on the tape and are not compared. Requests of iframes are not paired.
+4. **Holding**: a response is held for its recorded duration at least, and longer when it is not its turn yet.
+5. **Idle time**: a pause without a recorded request in flight is cut to 1 s. A request that a timer of the app sends during such a pause still gets the full time to appear, up to one minute.
+6. **Waiting**: a recorded request gets the time it took on the tape, counted from the item before it, plus 5 s. After 500 ms the pointer moves to the next click target, because a page may preload on hover. Then the entry is given up. `onWait` tells about waits of more than a second; the CLI prints them to stderr.
+7. **Divergence**: a request that was given up is named in `requests.missing`. The replay goes on, and it ends as `DIVERGED` unless a recorded anomaly happens again. `--ignore-request` leaves out requests and the anomalies that name them. A request that a dropped event may have sent is not required.
+8. **Requests that are not on the tape** pass through at once and are counted in `requests.unrecorded`.
+9. **Back and forward**: a recorded move that the page made by itself is not repeated. After a click or a response the replay waits 500 ms for its `popstate`. Otherwise it goes to the nearest other history entry with the same path, hash route, and query names, and loads the page only when the history has none.
+10. **Input**: the tape has a length only. The replay types that many characters, or enters a valid value in a date, number, range, or select field. A checkbox and a radio button change through their recorded click. The click that a label makes on its control is not repeated.
+11. **Verdict**: `--expect` is compared after the page has settled, with whitespace collapsed, and only a text that stays for 200 ms counts. A missing element is a mismatch with `actual: null`.
+12. **Exported test**: it follows rules 1 to 5 and 9 to 11. It leaves out the requests that the replay did not see, and it is not written after a replay that ended as `DIVERGED`.

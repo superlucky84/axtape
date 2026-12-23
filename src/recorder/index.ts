@@ -33,7 +33,7 @@ export type RecorderEvent =
     }
   | { t: number; kind: 'input'; target: RecorderTarget; length: number; redacted: true }
   | { t: number; kind: 'viewport'; visualHeight: number; keyboardInsetPx: number; focusedOccluded?: boolean }
-  | { t: number; kind: 'network'; method: string; path: string; status: number; durationMs: number; ok: boolean }
+  | { t: number; kind: 'network'; seq: number; method: string; path: string; status: number; durationMs: number; ok: boolean }
   | { t: number; kind: 'error'; message: string; source?: string };
 
 export interface RecorderTapeV1 {
@@ -41,6 +41,12 @@ export interface RecorderTapeV1 {
   id: string;
   createdAt: string;
   source: 'prod-recorder';
+  /** Wall-clock time (ISO-8601) that every event's `t` counts from. */
+  startedAt: string;
+  /** Redacted page URL a replay starts from: where the oldest event in `events` happened. */
+  startUrl: string;
+  /** How many older events the ring buffer or `clear()` discarded. Absent when `events` is complete. */
+  droppedEvents?: number;
   note?: string;
   env: {
     url: string;
@@ -83,7 +89,9 @@ const PII_REGEXES: RegExp[] = [
 ];
 
 export function redactPii(text: string, maxLen = 160): string {
-  let s = text;
+  // Whole words up to 5,000 characters: the patterns take seconds on a long data URL.
+  // The patterns take seconds on a long data URL. Whole words only, so that no token is cut in two.
+  let s = text[5e3] ? text.slice(0, 5e3).replace(/\S*$/, '') : text;
   for (const re of PII_REGEXES) s = s.replace(re, '[REDACTED]');
   s = s.replace(/\s+/g, ' ').trim();
   return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
@@ -92,10 +100,9 @@ export function redactPii(text: string, maxLen = 160): string {
 export function redactProdUrl(raw: string): string {
   try {
     const u = new URL(raw, 'http://localhost');
-    const keys = [...u.searchParams.keys()];
-    return keys.length
-      ? `${u.origin}${u.pathname}?${keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&')}`
-      : `${u.origin}${u.pathname}`;
+    const query = [...u.searchParams.keys()].map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
+    // `#/users/1` is the page of a hash router. Any other hash may hold a token.
+    return u.origin + u.pathname + (query && `?${query}`) + (u.hash.match(/^#!?\/[^#?=]*/) ?? '');
   } catch {
     return raw.split('?')[0] || raw;
   }
@@ -158,12 +165,23 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
   const maxAnomalies = options.maxAnomalies ?? 20;
   const events: RecorderEvent[] = [];
   const anomalies: RecorderAnomaly[] = [];
+  const urls: string[] = [];
   const startTs = Date.now();
+  let dropped = 0;
+  let sent = 0;
+  let startUrl: string | undefined;
+  let here = () => '';
   let cleanups: Array<() => void> = [];
   let running = false;
 
   const pushEv = (ev: RecorderEvent) => {
-    if (events.length >= maxEvents) events.shift();
+    urls.push(here());
+    if (events.length >= maxEvents) {
+      events.shift();
+      urls.shift();
+      startUrl = urls[0];
+      dropped++;
+    }
     events.push(ev);
   };
   const pushAn = (an: RecorderAnomaly) => {
@@ -176,6 +194,8 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
     start(win: Window = window, doc: Document = document) {
       if (running) return;
       running = true;
+      here = () => redactProdUrl(win.location.href);
+      startUrl ??= here();
 
       const onClick = (e: MouseEvent) => {
         const el = e.target instanceof Element ? e.target : null;
@@ -224,7 +244,7 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         pushAn({ code: 'UNCAUGHT_ERROR', severity: 'error', detail: msg });
       };
 
-      const onPop = () => pushEv({ t: t(), kind: 'nav', to: redactProdUrl(win.location.href) });
+      const onPop = () => pushEv({ t: t(), kind: 'nav', to: here() });
 
       const onVv = () => {
         const vv = win.visualViewport;
@@ -247,61 +267,53 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         pushEv({ t: t(), kind: 'viewport', visualHeight: Math.round(vv.height), keyboardInsetPx: inset, focusedOccluded: hidden });
       };
 
-      doc.addEventListener('click', onClick, true);
-      doc.addEventListener('input', onInput, true);
-      win.addEventListener('error', onErr);
-      win.addEventListener('unhandledrejection', onRej);
-      win.addEventListener('popstate', onPop);
-      win.visualViewport?.addEventListener('resize', onVv);
-
-      cleanups.push(
-        () => doc.removeEventListener('click', onClick, true),
-        () => doc.removeEventListener('input', onInput, true),
-        () => win.removeEventListener('error', onErr),
-        () => win.removeEventListener('unhandledrejection', onRej),
-        () => win.removeEventListener('popstate', onPop),
-        () => win.visualViewport?.removeEventListener('resize', onVv),
-      );
+      const listen = (to: EventTarget | null | undefined, type: string, fn: (e: never) => void, capture?: boolean) => {
+        to?.addEventListener(type, fn as EventListener, capture);
+        cleanups.push(() => to?.removeEventListener(type, fn as EventListener, capture));
+      };
+      listen(doc, 'click', onClick, true);
+      listen(doc, 'input', onInput, true);
+      listen(win, 'error', onErr);
+      listen(win, 'unhandledrejection', onRej);
+      listen(win, 'popstate', onPop);
+      listen(win.visualViewport, 'resize', onVv);
 
       if (options.captureFetch !== false && typeof win.fetch === 'function') {
         const origFetch = win.fetch.bind(win);
         const hangMs = options.hangingRequestMs ?? 10_000;
-        const timers = new Set<ReturnType<typeof setTimeout>>();
         win.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-          const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-          const method = (init?.method || (typeof input === 'object' && 'method' in input ? input.method : 'GET')).toUpperCase();
-          const path = safePath(raw, win.location.href);
-          const t0 = performance.now();
-          let tm: ReturnType<typeof setTimeout> | undefined;
-          if (Number.isFinite(hangMs) && hangMs > 0) {
-            tm = setTimeout(() => {
-              if (tm) timers.delete(tm);
-              pushAn({ code: 'HANGING_REQUEST', severity: 'error', detail: redactPii(`${method} ${path} pending >${hangMs}ms`) });
-            }, hangMs);
-            timers.add(tm);
-          }
+          // A string or a `URL` has neither of the two.
+          const { url, method: given } = input as Request;
+          const method = (init?.method || given || 'GET').toUpperCase();
+          const path = safePath(url || `${input}`, doc.baseURI);
+          // `data:` and `blob:` URLs hold values and never reach the network.
+          if (path[0] !== '/') return origFetch(input, init);
+          const seq = sent++;
+          const t0 = t();
+          const timer =
+            hangMs > 0 && hangMs < Infinity
+              ? setTimeout(() => {
+                  if (running) {
+                    pushAn({ code: 'HANGING_REQUEST', severity: 'error', detail: redactPii(`${method} ${path} pending >${hangMs}ms`) });
+                  }
+                }, hangMs)
+              : undefined;
           try {
             const res = await origFetch(input, init);
-            const ms = Math.round(performance.now() - t0);
-            pushEv({ t: t(), kind: 'network', method, path, status: res.status, durationMs: ms, ok: res.ok });
+            pushEv({ t: t(), kind: 'network', seq, method, path, status: res.status, durationMs: t() - t0, ok: res.ok });
             if (!res.ok) {
               pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: `${method} ${path} -> ${res.status}` });
             }
             return res;
           } catch (err) {
-            pushEv({ t: t(), kind: 'network', method, path, status: 0, durationMs: Math.round(performance.now() - t0), ok: false });
+            pushEv({ t: t(), kind: 'network', seq, method, path, status: 0, durationMs: t() - t0, ok: false });
             pushAn({ code: 'HTTP_ERROR', severity: 'error', detail: redactPii(`${method} ${path}: ${String(err)}`) });
             throw err;
           } finally {
-            if (tm) {
-              clearTimeout(tm);
-              timers.delete(tm);
-            }
+            clearTimeout(timer);
           }
         }) as typeof fetch;
         cleanups.push(() => {
-          for (const id of timers) clearTimeout(id);
-          timers.clear();
           win.fetch = origFetch;
         });
       }
@@ -314,8 +326,9 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
     },
 
     clear() {
-      events.length = 0;
-      anomalies.length = 0;
+      dropped += events.length;
+      events.length = urls.length = anomalies.length = 0;
+      startUrl = here() || undefined;
     },
 
     exportTape(note?: string, win: Window = window, doc: Document = document): RecorderTapeV1 {
@@ -343,6 +356,9 @@ export function createFlightRecorder(options: FlightRecorderOptions = {}): Fligh
         id: `bt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
         createdAt: new Date().toISOString(),
         source: 'prod-recorder',
+        startedAt: new Date(startTs).toISOString(),
+        startUrl: startUrl ?? redactProdUrl(win.location.href),
+        ...(dropped ? { droppedEvents: dropped } : {}),
         ...(note ? { note: redactPii(note, 160) } : {}),
         env: {
           url: redactProdUrl(win.location.href),

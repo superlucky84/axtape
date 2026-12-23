@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { REPRO_USAGE, readReplayOptions } from './flags.js';
 import { replayTape } from './index.js';
 
 function getArg(flag: string): string | undefined {
@@ -8,16 +9,13 @@ function getArg(flag: string): string | undefined {
 
 const tapePath = process.argv[2];
 if (!tapePath || tapePath.startsWith('-')) {
-  console.error(
-    'Usage: axtape repro <tape.json> [--url http://localhost:5173] [--screenshot out.png] [--export-test tests/repro.spec.ts]',
-  );
+  console.error(`Usage: ${REPRO_USAGE}`);
   process.exit(1);
 }
 
 const result = await replayTape(tapePath, {
-  url: getArg('--url'),
-  screenshotPath: getArg('--screenshot'),
-  exportTestPath: getArg('--export-test'),
+  ...readReplayOptions(getArg),
+  onWait: message => console.error(message),
 });
 
 console.log(JSON.stringify(result, null, 2));

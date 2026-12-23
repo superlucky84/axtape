@@ -1,6 +1,7 @@
 export class RingBuffer<T> {
   private readonly items: T[] = [];
   private readonly capacity: number;
+  private droppedCount = 0;
 
   constructor(capacity = 80) {
     this.capacity = Math.max(1, capacity);
@@ -9,6 +10,7 @@ export class RingBuffer<T> {
   push(item: T): void {
     if (this.items.length >= this.capacity) {
       this.items.shift();
+      this.droppedCount++;
     }
     this.items.push(item);
   }
@@ -19,6 +21,12 @@ export class RingBuffer<T> {
 
   clear(): void {
     this.items.length = 0;
+    this.droppedCount = 0;
+  }
+
+  /** How many items were discarded to make room since creation or `clear()`. */
+  get dropped(): number {
+    return this.droppedCount;
   }
 
   get size(): number {
@@ -44,7 +52,8 @@ const SENSITIVE_KV_PATTERN =
   /(["']?)\b(access_?token|auth_?token|session_?token|api_?key|secret|password|passwd|token|authorization|cookie|email)\1\s*([:=])\s*(?:"[^"]*"|'[^']*'|[^\s&;,"')\]}]+)/gi;
 
 export function redactSensitiveText(input: string, maxLen = 200): string {
-  let out = input;
+  // The patterns take seconds on a long data URL. Whole words only, so that no token is cut in two.
+  let out = input.length > 5000 ? input.slice(0, 5000).replace(/\S*$/, '') : input;
   for (const pattern of SENSITIVE_PATTERNS) {
     out = out.replace(pattern, '[REDACTED]');
   }
@@ -56,20 +65,21 @@ export function redactUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl, 'http://localhost');
     const safePath = redactSensitiveText(parsed.pathname, 240);
-    const keys = Array.from(parsed.searchParams.keys());
-    if (keys.length === 0) {
-      return `${parsed.origin}${safePath}`;
-    }
-    const redactedQuery = keys.map(k => `${encodeURIComponent(k)}=[REDACTED]`).join('&');
-    return `${parsed.origin}${safePath}?${redactedQuery}`;
+    const redactedQuery = Array.from(
+      parsed.searchParams.keys(),
+      k => `${encodeURIComponent(k)}=[REDACTED]`,
+    ).join('&');
+    // `#/users/1` is the page of a hash router. Any other hash may hold a token.
+    const route = redactSensitiveText(parsed.hash.match(/^#!?\/[^#?=]*/)?.[0] ?? '', 240);
+    return `${parsed.origin}${safePath}${redactedQuery && `?${redactedQuery}`}${route}`;
   } catch {
     return redactSensitiveText(rawUrl.split('?')[0] ?? rawUrl, 240);
   }
 }
 
-export function redactPath(rawUrl: string): string {
+export function redactPath(rawUrl: string, base = 'http://localhost'): string {
   try {
-    const parsed = new URL(rawUrl, 'http://localhost');
+    const parsed = new URL(rawUrl, base);
     return parsed.pathname;
   } catch {
     return rawUrl.split('?')[0] ?? rawUrl;

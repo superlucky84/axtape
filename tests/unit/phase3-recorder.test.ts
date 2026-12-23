@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { redactSensitiveText, redactUrl } from '../../dist/core/ring-buffer.js';
 import { redactPii, redactProdUrl } from '../../dist/recorder/index.js';
 import { generatePlaywrightTest } from '../../dist/repro/index.js';
 import type { AxTapeV1 } from '../../dist/core/index.js';
@@ -27,9 +28,31 @@ describe('Phase 3: axtape/recorder size gate, write-only boundary, and PII redac
     expect(redactPii('Bearer eyJhbGciOiJIUzI1NiJ9.eyJ1IjoxfQ.sig123')).toBe('[REDACTED]');
     expect(redactPii('Card 4532 1234 5678 9012 declined')).toBe('Card [REDACTED] declined');
     expect(redactPii('Call 010-1234-5678 for help')).toBe('Call [REDACTED] for help');
+    expect(redactProdUrl('https://app.example.com/?a=1#/users/7?q=x')).toBe(
+      'https://app.example.com/?a=[REDACTED]#/users/7',
+    );
+    expect(redactProdUrl('https://app.example.com/#access_token=abc')).toBe('https://app.example.com/');
     expect(redactProdUrl('https://app.example.com/pay?api_key=sk_live_123&uid=42')).toBe(
       'https://app.example.com/pay?api_key=[REDACTED]&uid=[REDACTED]',
     );
+  });
+
+  it.each([redactProdUrl, redactUrl])('keeps no token that a login puts behind a hash route (%o)', redact => {
+    const page = 'https://app.example.com/';
+    expect(redact(`${page}#/callback#access_token=SECRET&expires_in=9`)).toBe(`${page}#/callback`);
+    expect(redact(`${page}#/callback&code=SECRET`)).not.toContain('SECRET');
+    expect(redact(`${page}#/id_token=SECRET`)).toBe(`${page}#/id_token`);
+    expect(redact(`${page}#/access_token=SECRET&state=x`)).toBe(`${page}#/access_token`);
+    expect(redact(`${page}#!/users/7?token=SECRET`)).toBe(`${page}#!/users/7`);
+  });
+
+  it.each([redactPii, redactSensitiveText])('does not block the page on a long text, nor cut a token in two (%o)', redact => {
+    const startedAt = performance.now();
+    expect(redact(`Failed: data:image/png;base64,${'iVBORw0KGgo'.repeat(20_000)}`)).toBe('Failed:');
+    expect(performance.now() - startedAt).toBeLessThan(500);
+    const token = `eyJ${'a'.repeat(2_400)}.eyJ${'b'.repeat(2_400)}`;
+    expect(redact(`Denied ${token}.${'c'.repeat(300)} for x`)).toBe('Denied');
+    expect(redact(`Denied ${token.slice(0, 4_000)}.${'c'.repeat(300)} for x`)).toBe('Denied [REDACTED] for x');
   });
 
   it('generates clean standalone Playwright regression spec with zero axtape imports', () => {

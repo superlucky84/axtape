@@ -4,7 +4,7 @@
 
 Works with **any web app** — React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, and Lithent.
 
-> Status: **`v0.3.1`** — single scoped npm package (`@axtape/core`) shipping one-line agent self-onboarding (`npx -y @axtape/core agents help`), a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
+> Status: **`v0.4.0`** — single scoped npm package (`@axtape/core`) shipping one-line agent self-onboarding (`npx -y @axtape/core agents help`), a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
 
 ---
 
@@ -22,7 +22,7 @@ AI coding agents can write 500 lines of frontend code in 30 seconds, yet still s
 | --- | --- | --- | --- |
 | Human-AI live pair debugging ("Watch what I clicked & pinned") | AI drives browser | No | **Yes (Zero-Install Chrome Ext + Vite + iOS QR + `axtape_wait_for_tape`)** |
 | Element Pin (`Pick` → CSS X-ray + HTML comments + local/CDN resources + `Copy Pin`) | Raw DOM / screenshots | No | **Yes (~300–600 tokens structured JSON + 5-line chat pin)** |
-| Layout, occlusion & CSS X-ray (`layoutAudit`, `inspectStyles`, `scrollMap`) | Raw DOM / screenshots | No | **~209–308 tokens structured JSON** |
+| Layout, occlusion & CSS X-ray (`layoutAudit`, `inspectStyles`, `scrollMap`) | Raw DOM / screenshots | No | **~209–326 tokens structured JSON** |
 | Real iOS In-App WebView keyboard/viewport pairing (zero USB) | No | Partial | **Yes (LAN QR + 256-bit ephemeral token)** |
 | Production <= 2.5 KB Brotli PII-redacted flight tape → local deterministic replay | No | Video / stack trace only | **Yes (`npx @axtape/core repro` + `--screenshot` + `.spec.ts`)** |
 | Agent & framework support | Often vendor-locked | Universal | **Claude Code, Codex, Cursor, Antigravity · Any web framework + Tier-2 adapters** |
@@ -125,6 +125,32 @@ npx @axtape/core repro .axtape/tapes/react-checkout.json \
   --json
 ```
 
+`--url` with only an origin opens the recorded page there. A URL with its own path or query is opened as is.
+
+### Replay Races: Responses That Arrive in the Wrong Order
+
+A stale response that overwrites a newer one leaves no error behind, only the wrong text. Say what the page should show:
+
+```bash
+npx @axtape/core repro tape.json --url http://127.0.0.1:5173 --expect '#results=3 items'
+```
+
+`repro` replays the recorded order of clicks and `fetch` responses with the recorded delays, however fast your local server is. The answers come from your local server; the browser holds them until it is their turn.
+
+| Status | Meaning |
+|---|---|
+| `REPRODUCED` | The page shows another text than `--expect`, or a recorded anomaly happened again. |
+| `FIXED` | The page shows the expected text, or no recorded anomaly happened again. |
+| `REPLAYED` | The steps ran in order, and there was neither an expectation nor a recorded anomaly to judge them by. |
+| `DIVERGED` | The app did not follow the tape, for example a recorded request was never sent. See `divergedReason`. No `--export-test` file is written. |
+
+- Leave out requests that only production makes: `--ignore-request /collect,/analytics/*`.
+- `--export-test` writes the delays, the order, and the expectation into a standalone Playwright test. It hands over each answer as a whole, so use `repro` for a stream that never ends.
+- Turn off a service worker (MSW, a PWA) for the replay. Its answers cannot be held back, and `repro` ends as `DIVERGED` when it meets one.
+- The tape has the length of what was typed, not the text. `repro` enters a placeholder of the same length, or another valid value in a date, number, or select field.
+- A tape of an app without a web origin (`capacitor://`, `file://`) needs `--url`.
+- Only `fetch` is recorded. `XMLHttpRequest` (the default of axios), IndexedDB, and timers are not, so a race between them is not replayed.
+
 ---
 
 ## Agent Self-Discovery
@@ -139,8 +165,8 @@ npx @axtape/core repro .axtape/tapes/react-checkout.json \
 Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout showcase (`390×844` mobile viewport):
 
 - **`axtape_layout_audit` payload**: **209 tokens** (identifies both `#sticky-promo` occluding `[data-testid="checkout-submit"]` and `#coupon-card` clipping `[data-testid="apply-discount"]` in 1 call)
-- **Full `axtape@1` flight tape**: **308 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
-- **`@axtape/core/recorder` production bundle**: **2,483 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
+- **Full `axtape@1` flight tape**: **326 tokens** (vs. **1,389 tokens** for raw HTML even on a tiny 12-item demo, and 15,000–40,000+ tokens on typical production apps)
+- **`@axtape/core/recorder` production bundle**: **2,545 B Brotli** (`<= 2.5 KB`, 0 runtime dependencies, strictly write-only, 115+ adversarial PII redaction fuzz tests passing, including `HANGING_REQUEST` tracking)
 - **`@axtape/core/vite` production overhead**: **0 B** verified in `vite build`
 
 ---
@@ -153,7 +179,7 @@ Measured in `tests/browser/e2e-phase6-showcase.test.ts` on the React 19 checkout
 | `dist/extension/` (`axtape extension-path`) | Zero-install MV3 Chrome extension (`activeTab` default, opt-in per-origin `document_start` auto-attach, CSP-safe background relay) |
 | `@axtape/core/vite` | Dev-only Vite plugin (`apply: 'serve'`, 0 B in prod, auto-enables `server.host` when `remote: true`) |
 | `@axtape/core/recorder` | Zero-dep `<= 2.5 KB` Brotli write-only production flight recorder (with `HANGING_REQUEST` detection) |
-| `@axtape/core/repro` | Deterministic Playwright replay (`REPRODUCED` / `FIXED` / `DIVERGED`), `--screenshot`, and `--export-test` |
+| `@axtape/core/repro` | Playwright replay in the recorded order of clicks and responses (`REPRODUCED` / `FIXED` / `REPLAYED` / `DIVERGED`), `--expect`, `--screenshot`, and `--export-test` |
 | `@axtape/core/mcp` | Thin `stdio` MCP server exposing all 8 tools (including `axtape_wait_for_tape`) with auto-bridge & self-repairable errors |
 | `@axtape/core/bridge` | Local HTTP/WebSocket hub (`127.0.0.1` default, loopback-only `chrome-extension://` WS auth), blocking `/tape/wait` long-poll, `/health`, and opt-in LAN QR pairing |
 | `@axtape/core/adapter-lithent` | Optional Tier-2 adapter: scheduler-idle `waitForStable()` & causal `renew()` traces |
@@ -181,7 +207,7 @@ AXTAPE_LAN=1 pnpm --filter react-checkout-demo dev
 ## Documentation (Doc-Driven Development)
 
 - Requirements & constraints: [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md)
-- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-15`): [`docs/DESIGN.md`](./docs/DESIGN.md)
+- Architecture, `axtape@1` schema & decisions (`DC-1`–`DC-18`): [`docs/DESIGN.md`](./docs/DESIGN.md)
 - Phased implementation plan & handoff: [`docs/IMPLEMENT.md`](./docs/IMPLEMENT.md)
 - Release manual verification checklist: [`docs/MANUAL_TEST_CHECKLIST.md`](./docs/MANUAL_TEST_CHECKLIST.md)
 - Release notes: [`CHANGELOG.md`](./CHANGELOG.md)

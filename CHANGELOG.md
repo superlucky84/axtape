@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.0
+
+Race replay.
+
+### Added
+- **`axtape repro` replays races.** Clicks and `fetch` responses take turns in the recorded order and with the recorded delays, on a local server of any speed. The browser itself holds each local answer at its headers, so streaming, redirects, CORS, and aborts keep working (`RQ-26`, `DC-17`).
+- **`--expect '<selector>=<text>'`** judges bugs that leave no error, such as a stale response (`RQ-27`, `DC-18`).
+- **`--ignore-request <path,...>`** leaves out recorded requests that the local app does not send, such as analytics.
+- `--export-test` writes the delays, the order, and the expectation into the Playwright test when responses are on the tape.
+- Tapes carry `startedAt` (the time event offsets count from), `startUrl` (the page where the oldest retained event happened), `droppedEvents` when the ring buffer discarded older events, and `seq` on `network` events (the order in which requests were sent). `env.url` is still the URL at export time (`RQ-25`, `DC-16`).
+- Recorded URLs keep the page of a hash router (`#/users/1`), so its tapes start there and go back in it. Any other hash is still dropped, also one behind a hash route.
+- `onWait` in `replayTape()` tells which recorded request a replay waits for. The CLI prints it to stderr.
+- The result of `repro` contains `requests` and, with `--expect`, the text that was found.
+
+### Changed
+- `REPLAYED` replaces `CLEAN`. A replay without an expectation and without recorded anomalies has nothing to judge by.
+- `--url` with only an origin opens the recorded page there instead of `/`. Redacted query values are left out of the start URL.
+- A tape whose recorded request is not sent during the replay ends as `DIVERGED` unless a recorded anomaly happens again. Before, it could be reported as `FIXED`.
+- A click that is not possible (disabled or hidden target) ends as `DIVERGED` with the reason instead of an exception.
+- No test is exported when a replay ends as `DIVERGED`.
+- `recorder.clear()` adds the removed events to `droppedEvents`.
+
+### Fixed
+- A tape of an app that navigates in place was replayed from the page where it was exported.
+- A recorded back or forward move reloaded the page and, for tapes of the production recorder, opened the recorded production origin even with `--url`. It now moves through the history of the replayed page.
+- A request that the app aborted no longer counts as a recorded `HTTP_ERROR` when a tape is judged.
+- Values from a tape can no longer end up as code in an exported test.
+- Checkboxes, radio buttons, `<select>`, and date, number, and range fields can be replayed, and a field that was cleared stays empty. A click on a label no longer toggles its checkbox twice.
+- An exported test repeats back and forward moves.
+- The path of a request with a relative URL follows the address of the page and its `<base>`, also in the Chrome extension.
+- Requests to `data:` and `blob:` URLs are no longer recorded. The URL holds the data itself.
+- A long error message or button label no longer blocks the recorded page while it is redacted.
+
+`@axtape/core/recorder` is 2,545 B Brotli (was 2,483 B; the limit is still 2,560 B).
+
 ## 0.3.1 (2026-12-22)
 
 One-line agent self-onboarding.

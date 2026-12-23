@@ -3,16 +3,54 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import type { AxTapeV1, LayoutAnomaly } from '../core/index.js';
+import { renderTest } from './export-test.js';
+import { findEntry, goToEntry, placeholderFor } from './page-functions.js';
+import { ResponseGate, waitUntil } from './response-gate.js';
+import {
+  MAX_TIMER_MS,
+  buildTimeline,
+  droppedEvents,
+  isIgnored,
+  isSentBefore,
+  normalizeText,
+  resolveDestination,
+  resolveStartUrl,
+  type Expectation,
+  type RecordedResponse,
+  type StepEvent,
+  type TimelineItem,
+} from './timeline.js';
 
-export type ReproStatus = 'REPRODUCED' | 'FIXED' | 'DIVERGED' | 'CLEAN';
+export { generatePlaywrightTest, type GenerateTestOptions } from './export-test.js';
+export { parseExpectation, type Expectation } from './timeline.js';
+
+/**
+ * - `REPRODUCED`: the expected text is missing, or a recorded anomaly happened again.
+ * - `FIXED`: the expected text is there, or no recorded anomaly happened again.
+ * - `REPLAYED`: the steps ran in the recorded order, and there was nothing to judge them by.
+ * - `DIVERGED`: the app did not follow the tape, so the result proves nothing.
+ */
+export type ReproStatus = 'REPRODUCED' | 'FIXED' | 'REPLAYED' | 'DIVERGED';
 
 export interface ReplayTapeOptions {
-  /** Override target URL (e.g., local dev server URL instead of recorded prod URL). */
+  /**
+   * Local server to replay against. An origin such as `http://127.0.0.1:5173` opens the recorded
+   * page there; a URL with its own path or query is opened as is.
+   */
   url?: string;
+  /** Text that the page shows once the bug is fixed. Decides between `REPRODUCED` and `FIXED`. */
+  expect?: Expectation;
+  /** Paths of recorded requests that do not matter, such as `/collect` or `/analytics/*`. */
+  ignoreRequests?: readonly string[];
   /** Optional PNG screenshot output path for hybrid visual verification. */
   screenshotPath?: string;
-  /** Optional path to export a standalone Playwright regression test (.spec.ts). */
+  /**
+   * Optional path to export a standalone Playwright regression test (.spec.ts). Nothing is written
+   * when the replay ends as `DIVERGED`: the test would not follow the tape either.
+   */
   exportTestPath?: string;
+  /** Called with a line of text when the replay has to wait for a request that may never come. */
+  onWait?: (message: string) => void;
   /** Optional browser executablePath (auto-detects system Chrome if present). */
   executablePath?: string;
 }
@@ -25,6 +63,16 @@ export interface ReplayTapeResult {
   observedAnomalyCodes: string[];
   observedAnomalies: LayoutAnomaly[];
   replayedSteps: number;
+  /** The expectation and the text found at the end of the replay (`null`: no such element). */
+  expectation?: Expectation & { actual: string | null };
+  requests: {
+    /** Answers handed over in the recorded order. */
+    replayed: number;
+    /** Recorded requests that the page did not send, as `METHOD /path`. */
+    missing: string[];
+    /** `fetch` calls that are not on the tape. */
+    unrecorded: number;
+  };
   divergedReason?: string;
   unverifiableCodes?: string[];
   screenshotPath?: string;
@@ -54,71 +102,21 @@ function detectChromeExecutable(): string | undefined {
   return undefined;
 }
 
-function escapeSingleQuotes(str: string): string {
-  return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+/** How long the page may take to send a recorded request or to show a recorded click target. */
+const APPEAR_TIMEOUT_MS = 5_000;
+/** How long the local server may take to answer. */
+const ANSWER_TIMEOUT_MS = 30_000;
+const QUIET_MS = 500;
+const SETTLE_TIMEOUT_MS = 10_000;
+
+/** The browser reports an aborted `fetch` as a failure, but the app did it on purpose. */
+function isAbort(anomaly: LayoutAnomaly): boolean {
+  return anomaly.code === 'HTTP_ERROR' && anomaly.detail.includes('AbortError');
 }
 
-export function generatePlaywrightTest(tape: AxTapeV1, targetUrl?: string): string {
-  const url = targetUrl || tape.env.url;
-  const width = tape.env.viewport.width || 1280;
-  const height = tape.env.viewport.height || 720;
-  const lines: string[] = [
-    `import { test, expect } from '@playwright/test';`,
-    ``,
-    `// Auto-generated from axtape@1 flight tape: ${tape.id}`,
-    `// Recorded environment: ${tape.env.userAgentFamily} (${width}x${height})`,
-    `test('regression: ${escapeSingleQuotes(tape.note || tape.id)}', async ({ page }) => {`,
-    `  const consoleErrors: string[] = [];`,
-    `  page.on('pageerror', err => consoleErrors.push(err.message));`,
-    `  await page.setViewportSize({ width: ${width}, height: ${height} });`,
-    `  await page.goto('${escapeSingleQuotes(url)}', { waitUntil: 'networkidle' });`,
-  ];
-
-  let stepIdx = 0;
-  for (const ev of tape.events) {
-    if (ev.kind === 'click' || ev.kind === 'tap') {
-      const sel = escapeSingleQuotes(ev.target.selector);
-      const varName = `target_${stepIdx++}`;
-      lines.push(`  // Verify interactive target is not occluded before clicking`);
-      lines.push(`  const ${varName} = page.locator('${sel}').first();`);
-      lines.push(`  await expect(${varName}).toBeVisible();`);
-      lines.push(`  await ${varName}.click({ trial: true });`);
-      lines.push(`  await ${varName}.click();`);
-    } else if (ev.kind === 'input') {
-      const sel = escapeSingleQuotes(ev.target.selector);
-      const dummy = 'a'.repeat(Math.min(Math.max(ev.length, 1), 24));
-      lines.push(`  await page.locator('${sel}').first().fill('${dummy}');`);
-    } else if (ev.kind === 'scroll') {
-      const sel = escapeSingleQuotes(ev.container.selector);
-      lines.push(
-        `  await page.locator('${sel}').first().evaluate((el, top) => { el.scrollTop = top; }, ${ev.scrollTop});`,
-      );
-    }
-  }
-
-  // Assert recorded layout anomalies no longer recur
-  lines.push(
-    `  const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));`,
-  );
-  lines.push(`  expect(overflowPx).toBeLessThanOrEqual(1);`);
-
-  const occludedTargets = new Set<string>();
-  for (const an of tape.anomalies) {
-    if (an.code === 'CLICK_OCCLUDED' && an.target?.selector) {
-      occludedTargets.add(an.target.selector);
-    }
-  }
-  for (const sel of occludedTargets) {
-    lines.push(
-      `  await page.locator('${escapeSingleQuotes(sel)}').first().click({ trial: true });`,
-    );
-  }
-
-  lines.push(`  expect(consoleErrors).toEqual([]);`);
-  lines.push(`});`);
-  lines.push(``);
-  return lines.join('\n');
-}
+/** `METHOD /path` of an anomaly that names a request. */
+const requestOf = ({ code, detail }: LayoutAnomaly) =>
+  /^(HTTP_ERROR|HANGING_REQUEST)$/.test(code) ? detail.split(' ', 2).join(' ').replace(/:$/, '') : undefined;
 
 export async function replayTape(
   tapeOrPath: AxTapeV1 | string,
@@ -133,7 +131,9 @@ export async function replayTape(
     throw new Error(`Unsupported tape schema: ${String((tape as { schema?: unknown }).schema)}`);
   }
 
-  const targetUrl = options.url || tape.env.url;
+  const ignoreRequests = options.ignoreRequests ?? [];
+  const timeline = buildTimeline(tape, ignoreRequests);
+  const targetUrl = resolveStartUrl(tape, options.url);
   const executablePath = options.executablePath ?? detectChromeExecutable();
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
@@ -144,6 +144,12 @@ export async function replayTape(
   const observedAnomalies: LayoutAnomaly[] = [];
   let replayedSteps = 0;
   let divergedReason: string | undefined;
+  const missing: RecordedResponse[] = [];
+  /** Clicks whose target the pointer has to reach before their turn. */
+  const hoverFirst = new Set<number>();
+  let replayedResponses = 0;
+  let unrecorded = 0;
+  let expectation: ReplayTapeResult['expectation'];
 
   const baseWidth = tape.env.viewport.width || 1280;
   const baseHeight = tape.env.viewport.height || 720;
@@ -180,30 +186,68 @@ export async function replayTape(
       }
     });
 
-    await page.goto(targetUrl, { waitUntil: 'networkidle' });
+    const gate = await ResponseGate.attach(page, timeline);
+    const sleepUntil = (time: number) =>
+      new Promise<void>(resolve => setTimeout(resolve, Math.max(0, time - performance.now())));
 
-    // Replay recorded interactions (nav, click/tap, input, scroll, viewport)
-    for (const ev of tape.events) {
+    /** Go to the history entry of a recorded back or forward move without reloading the page. */
+    const move = async (to: string, action: number, mayHappenByItself: boolean) => {
+      const hasMoved = () => gate.action >= action;
+      // A click, or the answer to a request, may have made the page move.
+      if (await waitUntil(hasMoved, mayHappenByItself ? QUIET_MS : 0)) return;
+      const { place, url } = resolveDestination(tape, targetUrl, to);
+      const entry = await page.evaluate(findEntry, place);
+      if (entry?.sameDocument) {
+        await page.evaluate(goToEntry, entry.key);
+        await waitUntil(hasMoved, 1_000);
+        gate.action = Math.max(gate.action, action);
+        return;
+      }
+      // A page that loads anew sends its requests at once.
+      gate.action = action;
+      if (!entry) return void (await page.goto(url, { waitUntil: 'commit' }));
+      const loaded = page.waitForEvent('domcontentloaded', { timeout: APPEAR_TIMEOUT_MS });
+      await page.evaluate(goToEntry, entry.key);
+      await loaded;
+    };
+
+    const runStep = async (
+      { step: ev, action = 0 }: Extract<TimelineItem, { step: StepEvent }>,
+      afterInput: boolean,
+    ): Promise<string | undefined> => {
       if (ev.kind === 'nav') {
         try {
-          const dest = new URL(ev.to, targetUrl).href;
-          await page.goto(dest, { waitUntil: 'networkidle' });
-          replayedSteps++;
+          await move(ev.to, action, !afterInput);
         } catch {
-          divergedReason = `Failed navigating to "${ev.to}".`;
-          break;
+          return `Failed navigating to "${ev.to}".`;
         }
-      } else if (ev.kind === 'viewport') {
-        if (ev.keyboardInsetPx > 80) {
-          simulatedKeyboardInset = ev.keyboardInsetPx;
-        }
-        replayedSteps++;
-      } else if (ev.kind === 'click' || ev.kind === 'tap') {
-        const loc = page.locator(ev.target.selector).first();
-        const count = await loc.count();
-        if (count === 0) {
-          divergedReason = `Target "${ev.target.selector}" not found during replay.`;
-          break;
+        return undefined;
+      }
+      if (ev.kind === 'viewport') {
+        if (ev.keyboardInsetPx > 80) simulatedKeyboardInset = ev.keyboardInsetPx;
+        return undefined;
+      }
+      const { selector } = ev.kind === 'scroll' ? ev.container : ev.target;
+      const loc = page.locator(selector).first();
+      if (ev.kind === 'scroll') {
+        if ((await loc.count()) === 0) return undefined;
+        await loc.evaluate((el, top) => {
+          el.scrollTop = top;
+        }, ev.scrollTop);
+        return undefined;
+      }
+      try {
+        await loc.waitFor({ state: 'attached', timeout: APPEAR_TIMEOUT_MS });
+      } catch {
+        return `${ev.kind === 'input' ? 'Input' : 'Target'} "${selector}" not found during replay.`;
+      }
+      try {
+        if (ev.kind === 'input') {
+          const value = await loc.evaluate(placeholderFor, ev.length);
+          gate.action = Math.max(gate.action, action);
+          if (typeof value === 'number') await loc.selectOption({ index: value }, { timeout: 3000 });
+          else if (value !== null) await loc.fill(value, { timeout: 3000 });
+          return undefined;
         }
         const occlusionCheck = await loc.evaluate(el => {
           const r = el.getBoundingClientRect();
@@ -215,35 +259,140 @@ export async function replayTape(
           }
           return { occluded: false };
         });
-
+        gate.action = Math.max(gate.action, action);
         if (occlusionCheck.occluded) {
           observedAnomalies.push({
             code: 'CLICK_OCCLUDED',
             severity: 'error',
             target: ev.target,
-            detail: `${ev.target.selector} occluded by ${occlusionCheck.blockerId}`,
+            detail: `${selector} occluded by ${occlusionCheck.blockerId}`,
           });
         } else {
           await loc.click({ timeout: 3000 });
         }
-        replayedSteps++;
-      } else if (ev.kind === 'input') {
-        const loc = page.locator(ev.target.selector).first();
-        if ((await loc.count()) === 0) {
-          divergedReason = `Input "${ev.target.selector}" not found during replay.`;
-          break;
+        return undefined;
+      } catch (err) {
+        const [firstLine] = String(err instanceof Error ? err.message : err).split('\n');
+        return `Could not replay the ${ev.kind} on "${selector}" (${firstLine}).`;
+      }
+    };
+
+    // Where the replay is on the clock of the tape.
+    const firstEvent = tape.events[0];
+    const tapeStart =
+      droppedEvents(tape) && firstEvent
+        ? firstEvent.t - (firstEvent.kind === 'network' ? firstEvent.durationMs : 0)
+        : 0;
+    const turns = [{ t: tapeStart, at: performance.now() }];
+    const expectedAt = (t: number) => {
+      const turn = turns.filter(candidate => candidate.t <= t).at(-1) ?? turns[0]!;
+      return turn.at + Math.min(Math.max(0, t - turn.t), MAX_TIMER_MS);
+    };
+    let hasLoaded = false;
+    page.once('load', () => {
+      hasLoaded = true;
+      if (turns.length === 1) turns[0]!.at = performance.now();
+    });
+    const deadlineOf = (response: RecordedResponse) =>
+      hasLoaded ? expectedAt(response.startedAt) + APPEAR_TIMEOUT_MS : turns[0]!.at + SETTLE_TIMEOUT_MS;
+
+    /** Wait until the page has sent a recorded request, or give it up. */
+    const findRequest = async (response: RecordedResponse, next: TimelineItem | undefined) => {
+      const mayCome = response.required && !missing.some(m => m.key === response.key);
+      const waitingSince = performance.now();
+      let hovered = false;
+      let told = false;
+      while (!gate.find(response) && mayCome && performance.now() < deadlineOf(response)) {
+        await sleepUntil(performance.now() + 5);
+        if (!hovered && hasLoaded && next && performance.now() > expectedAt(response.startedAt) + QUIET_MS) {
+          // The pointer may have sent it on its way to the next click, for example to preload a page.
+          hovered = true;
+          if ('step' in next && (next.step.kind === 'click' || next.step.kind === 'tap')) {
+            const target = page.locator(next.step.target.selector).first();
+            await target.hover({ timeout: 1_000 }).catch(() => {});
+            if (await waitUntil(() => gate.find(response) !== undefined, QUIET_MS)) hoverFirst.add(next.id);
+          }
         }
-        await loc.fill('a'.repeat(Math.min(Math.max(ev.length, 1), 24)));
-        replayedSteps++;
-      } else if (ev.kind === 'scroll') {
-        const loc = page.locator(ev.container.selector).first();
-        if ((await loc.count()) > 0) {
-          await loc.evaluate((el, top) => {
-            el.scrollTop = top;
-          }, ev.scrollTop);
-          replayedSteps++;
+        if (!told && performance.now() - waitingSince > 1_000) {
+          told = true;
+          const seconds = Math.ceil((deadlineOf(response) - performance.now()) / 1000);
+          options.onWait?.(`Waiting up to ${seconds} s for the page to send ${response.key}, which is on the tape.`);
         }
       }
+      const request = gate.find(response);
+      if (!request) {
+        gate.retire(response);
+        if (response.required) missing.push(response);
+      }
+      return request;
+    };
+
+    await page.goto(targetUrl, { waitUntil: 'commit' });
+
+    // Let the recorded steps and responses take turns (docs/DESIGN.md §10).
+    let loaded = false;
+    let afterInput = false;
+    for (const [index, item] of timeline.entries()) {
+      const turnEndedAt = turns.at(-1)!.at;
+      if ('step' in item) {
+        if (!loaded) {
+          await page.waitForLoadState('load', { timeout: SETTLE_TIMEOUT_MS }).catch(() => {});
+          await gate.settle(QUIET_MS, SETTLE_TIMEOUT_MS);
+          loaded = true;
+        }
+        if (item.action) {
+          for (const response of gate.open(r => isSentBefore(r, item))) await findRequest(response, item);
+        }
+        await sleepUntil(turnEndedAt + item.waitMs);
+        divergedReason = await runStep(item, afterInput);
+        if (divergedReason) break;
+        replayedSteps++;
+        turns.push({ t: item.t, at: performance.now() });
+        afterInput = item.step.kind === 'input';
+        continue;
+      }
+
+      const { response } = item;
+      if (missing.includes(response)) continue;
+      const nextStep = timeline.slice(index).find(candidate => 'step' in candidate);
+      const request = await findRequest(response, nextStep);
+      if (!request) continue;
+      if (!(await waitUntil(() => Boolean(request.heldAnswer) || request.finished, ANSWER_TIMEOUT_MS))) {
+        divergedReason = `The server did not answer ${response.key} within ${ANSWER_TIMEOUT_MS / 1000}s.`;
+        break;
+      }
+      if (request.bypassed) {
+        divergedReason =
+          `A service worker answered ${response.key}, so the replay could not hold the answer back. ` +
+          'Turn the service worker off for the replay, or leave the request out with --ignore-request <path>.';
+        break;
+      }
+      await sleepUntil(Math.max(turnEndedAt + item.waitMs, request.sentAt + response.durationMs));
+      turns.push({ t: item.t, at: performance.now() });
+      afterInput = false;
+      await gate.release(request);
+      replayedResponses++;
+    }
+    unrecorded = gate.unrecorded;
+    await page.waitForLoadState('load', { timeout: SETTLE_TIMEOUT_MS }).catch(() => {});
+    if (!divergedReason) await gate.settle(QUIET_MS, SETTLE_TIMEOUT_MS);
+
+    if (options.expect) {
+      const { selector, text } = options.expect;
+      const read = async () => {
+        const loc = page.locator(selector).first();
+        return (await loc.count()) > 0 ? normalizeText((await loc.textContent()) ?? '') : null;
+      };
+      let actual = await read();
+      // Slow rendering may still bring the text; it counts only if it stays.
+      const deadline = performance.now() + (divergedReason ? 0 : 2_000);
+      while (performance.now() < deadline) {
+        await sleepUntil(performance.now() + 200);
+        const before = actual;
+        actual = await read();
+        if (before === text && actual === text) break;
+      }
+      expectation = { selector, text, actual };
     }
 
     // Verify all recorded layout anomaly categories (occlusion, clipping, horizontal overflow, keyboard occlusion)
@@ -370,30 +519,51 @@ export async function replayTape(
     await browser.close();
   }
 
-  let exportedTestPath: string | undefined;
-  if (options.exportTestPath) {
-    const testCode = generatePlaywrightTest(tape, targetUrl);
-    await mkdir(path.dirname(path.resolve(options.exportTestPath)), { recursive: true });
-    await writeFile(options.exportTestPath, testCode, 'utf8');
-    exportedTestPath = path.resolve(options.exportTestPath);
-  }
-
-  const recordedCodes = Array.from(new Set(tape.anomalies.map(a => a.code)));
-  const observedCodes = Array.from(new Set(observedAnomalies.map(a => a.code)));
+  const matters = (anomaly: LayoutAnomaly) => {
+    const request = requestOf(anomaly);
+    return !isAbort(anomaly) && !(request && isIgnored(request, ignoreRequests));
+  };
+  const recordedCodes = Array.from(new Set(tape.anomalies.filter(matters).map(a => a.code)));
+  const observedCodes = Array.from(new Set(observedAnomalies.filter(matters).map(a => a.code)));
   const unverifiableCodes = recordedCodes.filter(c => !VERIFIABLE_ANOMALY_CODES.has(c));
   const verifiableRecorded = recordedCodes.filter(c => VERIFIABLE_ANOMALY_CODES.has(c));
+
+  const missingKeys = Array.from(new Set(missing.map(m => m.key)));
+  const recurs = verifiableRecorded.some(c => observedCodes.includes(c));
+  if (!divergedReason && missingKeys.length > 0 && (expectation || !recurs)) {
+    divergedReason =
+      `The page did not send ${missingKeys.join(', ')}, which is on the tape. ` +
+      'If that does not matter (analytics, for example), leave it out with --ignore-request <path>.';
+  }
 
   let status: ReproStatus;
   if (divergedReason) {
     status = 'DIVERGED';
+  } else if (expectation) {
+    status = expectation.actual === expectation.text ? 'FIXED' : 'REPRODUCED';
   } else if (recordedCodes.length === 0) {
-    status = observedCodes.length === 0 ? 'CLEAN' : 'REPRODUCED';
+    status = 'REPLAYED';
   } else if (verifiableRecorded.length === 0) {
     status = 'DIVERGED';
     divergedReason = `Recorded anomaly code(s) [${unverifiableCodes.join(', ')}] cannot be verified deterministically without live event hooks.`;
   } else {
-    const anyStillPresent = verifiableRecorded.some(c => observedCodes.includes(c));
-    status = anyStillPresent ? 'REPRODUCED' : 'FIXED';
+    status = recurs ? 'REPRODUCED' : 'FIXED';
+  }
+  if (divergedReason && tape.droppedEvents) {
+    divergedReason += ` The tape lacks its first ${tape.droppedEvents} event(s).`;
+  }
+
+  let exportedTestPath: string | undefined;
+  if (options.exportTestPath && status !== 'DIVERGED') {
+    const testCode = renderTest(tape, targetUrl, {
+      expect: options.expect,
+      ignoreRequests,
+      omit: new Set(missing.map(m => m.id)),
+      hoverFirst,
+    });
+    await mkdir(path.dirname(path.resolve(options.exportTestPath)), { recursive: true });
+    await writeFile(options.exportTestPath, testCode, 'utf8');
+    exportedTestPath = path.resolve(options.exportTestPath);
   }
 
   return {
@@ -404,6 +574,8 @@ export async function replayTape(
     observedAnomalyCodes: observedCodes,
     observedAnomalies,
     replayedSteps,
+    ...(expectation ? { expectation } : {}),
+    requests: { replayed: replayedResponses, missing: missingKeys, unrecorded },
     ...(divergedReason ? { divergedReason } : {}),
     ...(unverifiableCodes.length > 0 ? { unverifiableCodes } : {}),
     ...(options.screenshotPath ? { screenshotPath: path.resolve(options.screenshotPath) } : {}),
