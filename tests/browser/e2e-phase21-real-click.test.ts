@@ -127,6 +127,19 @@ describe('Phase 21 E2E: actAndTrace() clicks as a user does', () => {
     expect(Math.abs(point.y - (y + height / 2))).toBeLessThanOrEqual(1);
   });
 
+  it('counts a change of a text', async () => {
+    await show('<button id="t" onclick="this.firstChild.data = 1">0</button>');
+    const errors: string[] = [];
+    page.on('pageerror', err => errors.push(err.message));
+    const { deadClick, effect, anomalies } = await act('#t');
+    expect({ deadClick, mutations: effect.domMutations, anomalies }).toEqual({
+      deadClick: false,
+      mutations: 1,
+      anomalies: [],
+    });
+    expect(errors).toEqual([]);
+  });
+
   it('does not click an element that goes away with the focus', async () => {
     await show('<button id="t">Pick</button>');
     await page.evaluate(() => {

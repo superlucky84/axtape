@@ -914,7 +914,8 @@ export async function actAndTrace(
 
   const observer = new MutationObserver(records => {
     for (const r of records) {
-      if (!isAxtapeInternalElement(r.target as Element)) {
+      // A change of a text has the text node as its target.
+      if (!isAxtapeInternalElement(r.target instanceof Element ? r.target : r.target.parentElement)) {
         domMutations++;
       }
     }

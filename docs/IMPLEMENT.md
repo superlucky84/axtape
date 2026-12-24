@@ -832,13 +832,14 @@ Refs: RQ-3
 
 ### Implementation Checklist
 - [x] Send the press, move the focus, send the release and the click, in the order of Chrome.
+- [x] Count changes of texts as DOM mutations. Their target is a text node, on which the check for elements of axtape threw.
 - [x] Update `docs/DESIGN.md` and `CHANGELOG.md`.
 - [ ] Release it with Phase 20.
 
 ### Baseline Tests
 - [x] The same twelve targets clicked with the mouse of Playwright and with `actAndTrace()` give the same events, focus, and URL: buttons, links, text, SVG, labels, checkboxes, form submit, disabled controls, and cancelled presses (`e2e-phase21-real-click.test.ts`).
-- [x] The tape has the point of the click, and an element that goes away with the focus is not clicked.
-- [x] **118/118 unit** and **89/89 Chrome** tests pass.
+- [x] The tape has the point of the click, an element that goes away with the focus is not clicked, and a click that only changes a text is not dead.
+- [x] **118/118 unit** and **90/90 Chrome** tests pass.
 
 ### Exit Criteria
 - An agent that clicks with `axtape_act_and_trace` sees what a user with a mouse sees.
@@ -854,7 +855,7 @@ Files:
 
 ## Phase 22 — The Right Element in a Replay: done
 
-Refs: RQ-9, RQ-26, DC-17
+Refs: RQ-8, RQ-26, DC-17
 
 ### Entry Criteria
 - The report of the Lithent demo app has two clicks on `a.chip` with the texts `Tea` and `Cups & pots`. `repro` clicked the first `a.chip` both times and answered `REPRODUCED` for the corrected app too.
@@ -868,7 +869,7 @@ Refs: RQ-9, RQ-26, DC-17
 ### Baseline Tests
 - [x] Eleven pages with several equal selectors, each with a production and a dev tape, each through `repro` and its exported test: text, order, place, hidden copies, redacted, cut, and Korean texts, fields, and a text that comes late (`e2e-phase22-replay-target.test.ts`).
 - [x] The report of the demo app gives `REPRODUCED` before and `FIXED` after the correction.
-- [x] **118/118 unit** and **111/111 Chrome** tests pass.
+- [x] **118/118 unit** and **112/112 Chrome** tests pass.
 
 ### Exit Criteria
 - A verdict never comes from a click on another element that shares the selector while the recorded one is on the page.
