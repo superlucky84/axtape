@@ -5,6 +5,9 @@
 ### Added
 - `scrollMap()` and `axtape_scroll_map` report the scroll position of the page itself in `page`. Before, only inner scroll containers were listed, so a scrolled page looked like one that does not scroll.
 
+### Fixed
+- `actAndTrace()` and `axtape_act_and_trace` click as a mouse does: press, focus, release, `click`, with the coordinates of the element. Before, the click sent no press and left the focus in the field that had it, so a bug that starts when a field loses the focus did not show up. Clicking an SVG element no longer throws.
+
 ## 0.4.0 (2026-12-23)
 
 Race replay.

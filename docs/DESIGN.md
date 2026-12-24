@@ -134,8 +134,9 @@ Identifies the active scroll hierarchy (all elements with `overflow-y: auto|scro
 ### 3.3 `actAndTrace(action)`
 Executes or observes a single interaction and returns a causal summary within a short settle window:
 1. Pre-check hit-test (`elementsFromPoint`) → flags `CLICK_OCCLUDED` immediately if another node intercepts the pointer.
-2. Tracks DOM mutations (`MutationObserver` count/summary), `fetch`/`XHR` starts/completions, and `console.error` / `window.onerror` during the settle window.
-3. Flags `DEAD_CLICK` when a button/link click produces zero navigation, zero DOM mutations, zero network activity, and zero state-adapter writes.
+2. Clicks in the order of a mouse: press, focus, release, `click`. The focus leaves the field that had it and goes to the nearest element that takes it, unless the page cancels the press. A disabled control is not clicked, nor is an element that the press or the lost focus removes. `el.click()` does none of this, so a page that reacts to `blur` or `pointerdown` answered it in another way than its users.
+3. Tracks DOM mutations (`MutationObserver` count/summary), `fetch`/`XHR` starts/completions, and `console.error` / `window.onerror` during the settle window.
+4. Flags `DEAD_CLICK` when a button/link click produces zero navigation, zero DOM mutations, zero network activity, and zero state-adapter writes.
 
 ### 3.4 `inspectStyles(selector)` (CSS X-Ray)
 Provides targeted CSS root-cause diagnostics (~250–400 tokens) so agents do not have to guess from screenshots why a layout broke:

@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phase 20 (page position in `scrollMap()`) is done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`) and 21 (clicks like a mouse) are done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -823,9 +823,38 @@ Files:
 
 ---
 
+## Phase 21 — Clicks Like a Mouse in `actAndTrace()`: done
+
+Refs: RQ-3
+
+### Entry Criteria
+- The Lithent demo app has a dialog that is not drawn once a field loses the focus. `axtape_act_and_trace` clicked with `el.click()`, the focus stayed in the field, and the tool showed a working dialog.
+
+### Implementation Checklist
+- [x] Send the press, move the focus, send the release and the click, in the order of Chrome.
+- [x] Update `docs/DESIGN.md` and `CHANGELOG.md`.
+- [ ] Release it with Phase 20.
+
+### Baseline Tests
+- [x] The same twelve targets clicked with the mouse of Playwright and with `actAndTrace()` give the same events, focus, and URL: buttons, links, text, SVG, labels, checkboxes, form submit, disabled controls, and cancelled presses (`e2e-phase21-real-click.test.ts`).
+- [x] The tape has the point of the click, and an element that goes away with the focus is not clicked.
+- [x] **118/118 unit** and **89/89 Chrome** tests pass.
+
+### Exit Criteria
+- An agent that clicks with `axtape_act_and_trace` sees what a user with a mouse sees.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `src/core/probes.ts` (modified)
+- `tests/browser/e2e-phase21-real-click.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–20, except for releasing Phase 20. `v0.4.0` is on npm since 2026-12-23.
-- **Next step**: A pull request for Phase 20, then a release, each with the user's approval. The Lithent demo measures with that release.
+- **Completed**: Phases 1–21, except for releasing Phases 20 and 21. `v0.4.0` is on npm since 2026-12-23.
+- **Next step**: A pull request for Phases 20 and 21, then a release, each with the user's approval. The Lithent demo measures with that release.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.
