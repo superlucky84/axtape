@@ -1,5 +1,5 @@
-import type { AxTapeV1 } from '../core/index.js';
-import { findEntry, goToEntry, placeholderFor } from './page-functions.js';
+import type { AxTapeV1, SemanticTarget } from '../core/index.js';
+import { findEntry, goToEntry, pickTarget, placeholderFor } from './page-functions.js';
 import {
   MAX_TIMER_MS,
   buildTimeline,
@@ -41,16 +41,42 @@ const source = (fn: (...args: never[]) => unknown, indent: string) =>
 type StepItem = Extract<TimelineItem, { step: StepEvent }>;
 type ClickEvent = Extract<StepEvent, { kind: 'click' | 'tap' }>;
 
-const typeAction = (ev: Extract<StepEvent, { kind: 'input' }>) =>
-  `type(${quoted(ev.target.selector)}, ${integer(ev.length)})`;
+/** Ids are unique. Any other recorded selector may fit several elements. */
+const isUnique = (selector: string) => /^(#[^\s>]+|\[data-testid="[^"]*"\]|html|body)$/.test(selector);
 
-const scrollAction = (ev: Extract<StepEvent, { kind: 'scroll' }>) =>
-  `page.locator(${quoted(ev.container.selector)}).first().evaluate((el, top) => { el.scrollTop = top; }, ${integer(ev.scrollTop)})`;
+/** An expression for the element that the user meant. */
+const locate = ({ selector, label, rect }: SemanticTarget) =>
+  isUnique(selector)
+    ? `page.locator(${quoted(selector)}).first()`
+    : `(await find(${quoted(selector)}, { label: ${quoted(label ?? '')}${rect ? `, rect: [${rect.map(n => integer(n)).join(', ')}]` : ''} }))`;
+
+/** A function that finds the element, and only then begins to act on it. */
+const actOn = (target: SemanticTarget, begin: string, act: (target: string) => string) =>
+  isUnique(target.selector)
+    ? `() => { ${begin}return ${act(locate(target))}; }`
+    : `async () => { const target = ${locate(target)}; ${begin}return ${act('target')}; }`;
+
+const typeInto = (ev: Extract<StepEvent, { kind: 'input' }>) => (target: string) =>
+  `type(${target}, ${integer(ev.length)})`;
+
+const scroll = (ev: Extract<StepEvent, { kind: 'scroll' }>) => (target: string) =>
+  `${target}.evaluate((el, top) => { el.scrollTop = top; }, ${integer(ev.scrollTop)})`;
+
+const FIND_HELPER = [
+  `  // Several elements may have the recorded selector.`,
+  `  const find = async (selector, target) => {`,
+  `    const all = page.locator(selector);`,
+  `    await all.first().waitFor({ state: 'attached' });`,
+  `    let found;`,
+  `    const look = async () => (found = await all.evaluateAll(${source(pickTarget, '    ')}, target)).hasLabel;`,
+  `    await expect.poll(look, { intervals: [20], timeout: 500 }).toBe(true).catch(() => {});`,
+  `    return all.nth(found.index);`,
+  `  };`,
+];
 
 const TYPE_HELPER = [
   `  // The tape has the length of what was typed, not the text.`,
-  `  const type = async (selector, length) => {`,
-  `    const field = page.locator(selector).first();`,
+  `  const type = async (field, length) => {`,
   `    const value = await field.evaluate(${source(placeholderFor, '    ')}, length);`,
   `    if (typeof value === 'number') await field.selectOption({ index: value });`,
   `    else if (value !== null) await field.fill(value);`,
@@ -66,15 +92,15 @@ function plainSteps(items: StepItem[]): string[] {
       const varName = `target_${stepIdx++}`;
       lines.push(
         `  // Verify interactive target is not occluded before clicking`,
-        `  const ${varName} = page.locator(${quoted(ev.target.selector)}).first();`,
+        `  const ${varName} = ${locate(ev.target)};`,
         `  await expect(${varName}).toBeVisible();`,
         `  await ${varName}.click({ trial: true });`,
         `  await ${varName}.click();`,
       );
     } else if (ev.kind === 'input') {
-      lines.push(`  await ${typeAction(ev)};`);
+      lines.push(`  await ${typeInto(ev)(locate(ev.target))};`);
     } else if (ev.kind === 'scroll') {
-      lines.push(`  await ${scrollAction(ev)};`);
+      lines.push(`  await ${scroll(ev)(locate(ev.container))};`);
     }
   }
   return lines;
@@ -102,14 +128,14 @@ function timedSteps(tape: AxTapeV1, items: TimelineItem[], url: string, hoverFir
       };
     }
     if (ev.kind === 'input') {
-      return { what: `input ${ev.target.selector}`, code: `() => { ${begin}return ${typeAction(ev)}; }` };
+      return { what: `input ${ev.target.selector}`, code: actOn(ev.target, begin, typeInto(ev)) };
     }
-    if (ev.kind === 'scroll') return { what: `scroll ${ev.container.selector}`, code: `() => ${scrollAction(ev)}` };
-    const { selector } = (ev as ClickEvent).target;
+    if (ev.kind === 'scroll') return { what: `scroll ${ev.container.selector}`, code: actOn(ev.container, '', scroll(ev)) };
+    const { target } = ev as ClickEvent;
     return {
-      what: `click ${selector}`,
-      code: `() => { ${begin}return page.locator(${quoted(selector)}).first().click(); }`,
-      ...(hoverFirst?.has(id) ? { hover: selector } : {}),
+      what: `click ${target.selector}`,
+      code: actOn(target, begin, el => `${el}.click()`),
+      ...(hoverFirst?.has(id) ? { hover: `async () => ${locate(target)}` } : {}),
     };
   };
 
@@ -131,7 +157,7 @@ function timedSteps(tape: AxTapeV1, items: TimelineItem[], url: string, hoverFir
     } else {
       const previous = items[turn - 1];
       const { what, code, hover } = run(item, Boolean(previous && 'step' in previous && previous.step.kind === 'input'));
-      const pointer = hover === undefined ? '' : `, ${quoted(hover)}`;
+      const pointer = hover === undefined ? '' : `, ${hover}`;
       steps.push(`  await step(${turn}, ${quoted(what)}, ${integer(item.waitMs)}, ${code}${pointer});`);
     }
   });
@@ -156,7 +182,7 @@ function timedSteps(tape: AxTapeV1, items: TimelineItem[], url: string, hoverFir
     ...(hoverFirst?.size
       ? [
           `    // On its way to a click, the pointer may make the page send a request.`,
-          `    if (hoverFirst) void page.locator(hoverFirst).first().hover({ timeout: 5000 }).catch(() => {});`,
+          `    if (hoverFirst) void hoverFirst().then(target => target.hover({ timeout: 5000 })).catch(() => {});`,
         ]
       : []),
     `    await waitForTurn(n, what);`,
@@ -238,6 +264,16 @@ export function renderTest(
   const steps = items.filter((item): item is StepItem => 'step' in item);
   const isTimed = steps.length < items.length || steps.some(({ step }) => step.kind === 'nav');
 
+  const occluded = new Map(
+    tape.anomalies.flatMap(({ code, target }) =>
+      code === 'CLICK_OCCLUDED' && target?.selector ? [[locate(target), target] as const] : [],
+    ),
+  );
+  const usesFind = [
+    ...steps.map(({ step }) => ('target' in step ? step.target : 'container' in step ? step.container : undefined)),
+    ...occluded.values(),
+  ].some(target => target && !isUnique(target.selector));
+
   const lines: string[] = [
     `// @ts-nocheck: generated code, a part of which runs in the page`,
     `import { test, expect } from '@playwright/test';`,
@@ -248,6 +284,7 @@ export function renderTest(
     `  const consoleErrors = [];`,
     `  page.on('pageerror', err => consoleErrors.push(err.message));`,
     `  await page.setViewportSize({ width: ${width}, height: ${height} });`,
+    ...(usesFind ? FIND_HELPER : []),
     ...(isTimed
       ? timedSteps(tape, items, url, options.hoverFirst)
       : [
@@ -268,11 +305,8 @@ export function renderTest(
     `  const overflowPx = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));`,
     `  expect(overflowPx).toBeLessThanOrEqual(1);`,
   );
-  const occludedTargets = new Set(
-    tape.anomalies.flatMap(an => (an.code === 'CLICK_OCCLUDED' && an.target?.selector ? [an.target.selector] : [])),
-  );
-  for (const sel of occludedTargets) {
-    lines.push(`  await page.locator(${quoted(sel)}).first().click({ trial: true });`);
+  for (const target of occluded.keys()) {
+    lines.push(`  await ${target}.click({ trial: true });`);
   }
   lines.push(`  expect(consoleErrors).toEqual([]);`);
   if (isTimed) lines.push(`  await page.unrouteAll({ behavior: 'ignoreErrors' });`);

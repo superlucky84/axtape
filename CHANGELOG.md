@@ -7,6 +7,7 @@
 
 ### Fixed
 - `actAndTrace()` and `axtape_act_and_trace` click as a mouse does: press, focus, release, `click`, with the coordinates of the element. Before, the click sent no press and left the focus in the field that had it, so a bug that starts when a field loses the focus did not show up. Clicking an SVG element no longer throws.
+- `repro` and exported tests use the element that the user meant when several have the recorded selector: the one with the recorded text, and of several, the nearest to the recorded place. Before, they used the first one, so a click on one of several `a.chip` ran on another chip and the verdict was wrong without a warning. This also works for tapes that exist already.
 
 ## 0.4.0 (2026-12-23)
 

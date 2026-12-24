@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`) and 21 (clicks like a mouse) are done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`), 21 (clicks like a mouse), and 22 (the right element in a replay) are done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -852,9 +852,41 @@ Files:
 
 ---
 
+## Phase 22 — The Right Element in a Replay: done
+
+Refs: RQ-9, RQ-26, DC-17
+
+### Entry Criteria
+- The report of the Lithent demo app has two clicks on `a.chip` with the texts `Tea` and `Cups & pots`. `repro` clicked the first `a.chip` both times and answered `REPRODUCED` for the corrected app too.
+
+### Implementation Checklist
+- [x] Choose among the elements with the recorded selector by the recorded text, then by the recorded place, for clicks, inputs, inner scrolling, and the anomaly checks. The recorder does not grow.
+- [x] The same choice in exported tests.
+- [x] Update `docs/DESIGN.md` §10 and `CHANGELOG.md`.
+- [ ] Release it with Phases 20 and 21.
+
+### Baseline Tests
+- [x] Eleven pages with several equal selectors, each with a production and a dev tape, each through `repro` and its exported test: text, order, place, hidden copies, redacted, cut, and Korean texts, fields, and a text that comes late (`e2e-phase22-replay-target.test.ts`).
+- [x] The report of the demo app gives `REPRODUCED` before and `FIXED` after the correction.
+- [x] **118/118 unit** and **111/111 Chrome** tests pass.
+
+### Exit Criteria
+- A verdict never comes from a click on another element that shares the selector while the recorded one is on the page.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `src/repro/export-test.ts` (modified)
+- `src/repro/index.ts` (modified)
+- `src/repro/page-functions.ts` (modified)
+- `tests/browser/e2e-phase22-replay-target.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–21, except for releasing Phases 20 and 21. `v0.4.0` is on npm since 2026-12-23.
-- **Next step**: A pull request for Phases 20 and 21, then a release, each with the user's approval. The Lithent demo measures with that release.
+- **Completed**: Phases 1–22, except for releasing Phases 20–22. `v0.4.0` is on npm since 2026-12-23.
+- **Next step**: A pull request for Phases 20–22, then a release, each with the user's approval. The Lithent demo measures with that release.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.
