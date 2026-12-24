@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.4.0
+## Unreleased
+
+### Added
+- `scrollMap()` and `axtape_scroll_map` report the scroll position of the page itself in `page`. Before, only inner scroll containers were listed, so a scrolled page looked like one that does not scroll.
+
+## 0.4.0 (2026-12-23)
 
 Race replay.
 

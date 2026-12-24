@@ -129,7 +129,7 @@ Runs synchronously on demand or post-action (debounced via `requestAnimationFram
 - Detects **keyboard-occluded focused inputs**: compares `activeElement.getBoundingClientRect().bottom` against `window.visualViewport.offsetTop + window.visualViewport.height`.
 
 ### 3.2 `scrollMap()`
-Identifies the active scroll hierarchy (all elements with `overflow-y: auto|scroll` and `scrollHeight > clientHeight`), returning each container's semantic selector, current `scrollTop`/`maxScroll`, and sticky/fixed bars intersecting it. Eliminates the #1 reason AI browser agents fail to scroll inner panels.
+Identifies the active scroll hierarchy (all elements with `overflow-y: auto|scroll` and `scrollHeight > clientHeight`), returning each container's semantic selector, current `scrollTop`/`maxScroll`, and sticky/fixed bars intersecting it. `page` holds the same numbers for the page itself (`document.scrollingElement`), which has no `overflow` style of its own in most apps and so is not among the containers. Eliminates the #1 reason AI browser agents fail to scroll inner panels.
 
 ### 3.3 `actAndTrace(action)`
 Executes or observes a single interaction and returns a causal summary within a short settle window:
@@ -163,7 +163,7 @@ Designed to be compact, deterministic, and self-repairable:
 | `axtape_list_sessions` | List connected desktop Chrome & QR-paired mobile sessions | ~150 tokens |
 | `axtape_get_latest_tape` | Fetch the latest human-sent or active `axtape@1` flight tape (with anomalies summarized first) | ~300–600 tokens |
 | `axtape_layout_audit` | Run live `layoutAudit()` on a target session | ~200–400 tokens |
-| `axtape_scroll_map` | Inspect nested scroll containers & sticky overlays on a target session | ~200 tokens |
+| `axtape_scroll_map` | Read the scroll position of the page and of nested containers, and list sticky overlays, on a target session | ~200 tokens |
 | `axtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
 | `axtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
 | `axtape_save_tape` | Persist the active tape to `.axtape/tapes/<id>.json` for `axtape repro` | ~100 tokens |

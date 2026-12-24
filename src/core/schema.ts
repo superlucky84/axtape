@@ -117,14 +117,17 @@ export interface LayoutAuditResult {
   checkedInteractiveCount: number;
 }
 
-export interface ScrollContainerInfo {
-  target: SemanticTarget;
+export interface ScrollPosition {
   scrollTop: number;
   maxScrollTop: number;
   scrollLeft: number;
   maxScrollLeft: number;
   clientHeight: number;
   scrollHeight: number;
+}
+
+export interface ScrollContainerInfo extends ScrollPosition {
+  target: SemanticTarget;
 }
 
 export interface StickyOverlayInfo {
@@ -135,6 +138,8 @@ export interface StickyOverlayInfo {
 
 export interface ScrollMapResult {
   url: string;
+  /** Position of the page itself, which is not one of the `containers`. */
+  page: ScrollPosition;
   containers: ScrollContainerInfo[];
   stickyOverlays: StickyOverlayInfo[];
 }

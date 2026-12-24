@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is ready for release** — all decisions (`DC-1`–`DC-18`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phase 20 (page position in `scrollMap()`) is done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -729,7 +729,7 @@ Files:
 
 ---
 
-## Phase 19 — v0.4 Test Hardening and Release: release pending
+## Phase 19 — v0.4 Test Hardening and Release: done
 
 Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 
@@ -745,7 +745,7 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - [x] Let the tests decide when the server answers, so that no recording depends on the speed of the machine.
 - [x] Undo 39 key lines of these fixes one by one: every fault makes a test fail.
 - [x] Load `playwright-core` only for a replay. Before, every `npx @axtape/core` command failed where this optional peer was missing, also in 0.3.1. Found by installing the packed 0.4.0 in an empty project (`tests/unit/phase19-optional-playwright.test.ts`).
-- [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
+- [x] Release `0.4.0` (2026-12-23) and repeat the race experiment with the package installed from npm: 10 of 10 runs `REPRODUCED` before the fix and `FIXED` after it.
 
 ### Baseline Tests
 - [x] **118/118 unit** and **73/73 Chrome** tests pass.
@@ -789,9 +789,43 @@ Files:
 
 ---
 
+## Phase 20 — Page Position in `scrollMap()`: done
+
+Refs: RQ-3
+
+### Entry Criteria
+- `0.4.0` is on npm. The Lithent demo app ([lithent #184](https://github.com/superlucky84/lithent/issues/184)) found that `scrollMap()` answers `containers: []` on a page that is scrolled down.
+
+### Implementation Checklist
+- [x] Report the scroll position of the page itself in `page`, next to the unchanged `containers`.
+- [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, the MCP tool description, and `CHANGELOG.md`.
+- [x] Record the release of `0.4.0` in Phase 19.
+- [ ] Release it. The version number is set with the release, and the release needs the user's approval.
+
+### Baseline Tests
+- [x] A page scrolled in both directions with an inner container, a page without a doctype, and a page that does not scroll (`e2e-phase20-page-scroll.test.ts`).
+- [x] **118/118 unit** and **75/75 Chrome** tests pass.
+
+### Exit Criteria
+- An agent reads the position of the page with one `axtape_scroll_map` call.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `llms.txt` (modified)
+- `skills/axtape/SKILL.md` (modified)
+- `src/core/probes.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `tests/browser/e2e-phase20-page-scroll.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–18, and Phase 19 except for the release. The branch is reviewed and the findings are fixed. `v0.3.1` is on npm.
-- **Next step**: Pull request 8 is merged. The fix for `npx` without `playwright-core` needs its own pull request, then the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
+- **Completed**: Phases 1–20, except for releasing Phase 20. `v0.4.0` is on npm since 2026-12-23.
+- **Next step**: A pull request for Phase 20, then a release, each with the user's approval. The Lithent demo measures with that release.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.

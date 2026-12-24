@@ -98,7 +98,7 @@ When `npx -y @axtape/core mcp` starts without an explicit `--bridge-url` / `AXTA
 - `axtape_list_sessions` — desktop Chrome (`dev-extension` / `dev-live`) & QR-paired mobile WebView sessions
 - `axtape_get_latest_tape` — latest human-sent (`Send to Agent`) or live `axtape@1` tape (includes `pinnedTarget`, `note`, `HANGING_REQUEST`, `HTTP_ERROR`, `UNCAUGHT_ERROR`, and layout anomalies)
 - `axtape_layout_audit` — sticky/fixed occlusion, horizontal overflow, hard-clipped CTAs, keyboard-hidden inputs
-- `axtape_scroll_map` — nested scroll containers & sticky/fixed overlays
+- `axtape_scroll_map` — scroll position of the page and of nested containers, plus sticky/fixed overlays
 - `axtape_inspect_styles` — **CSS X-ray**: box model, flex/grid ancestor chain, stacking-context creators, clipping edges, alpha-composited WCAG contrast
 - `axtape_act_and_trace` — click/input/scroll/focus with pre-click hit-test occlusion, DOM mutations, network count, and `DEAD_CLICK` detection
 - `axtape_save_tape` — persist a tape safely inside `.axtape/tapes/<id>.json`

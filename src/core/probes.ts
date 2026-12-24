@@ -10,6 +10,7 @@ import type {
   PinnedTargetContext,
   ScrollContainerInfo,
   ScrollMapResult,
+  ScrollPosition,
   SemanticTarget,
   StackingContextInfo,
   StickyOverlayInfo,
@@ -294,6 +295,15 @@ export function layoutAudit(doc: Document = document, win: Window = window): Lay
   };
 }
 
+const scrollPosition = (el: Element): ScrollPosition => ({
+  scrollTop: Math.round(el.scrollTop),
+  maxScrollTop: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
+  scrollLeft: Math.round(el.scrollLeft),
+  maxScrollLeft: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
+  clientHeight: Math.round(el.clientHeight),
+  scrollHeight: Math.round(el.scrollHeight),
+});
+
 export function scrollMap(doc: Document = document, win: Window = window): ScrollMapResult {
   const containers: ScrollContainerInfo[] = [];
   const stickyOverlays: StickyOverlayInfo[] = [];
@@ -322,18 +332,14 @@ export function scrollMap(doc: Document = document, win: Window = window): Scrol
     if (scrollableY || scrollableX) {
       containers.push({
         target: buildSemanticTarget(el),
-        scrollTop: Math.round(el.scrollTop),
-        maxScrollTop: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
-        scrollLeft: Math.round(el.scrollLeft),
-        maxScrollLeft: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
-        clientHeight: Math.round(el.clientHeight),
-        scrollHeight: Math.round(el.scrollHeight),
+        ...scrollPosition(el),
       });
     }
   }
 
   return {
     url: redactUrl(win.location.href),
+    page: scrollPosition(doc.scrollingElement ?? doc.documentElement),
     containers: containers.slice(0, 20),
     stickyOverlays: stickyOverlays.slice(0, 20),
   };
