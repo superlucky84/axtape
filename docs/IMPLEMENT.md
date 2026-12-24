@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`), 21 (clicks like a mouse), and 22 (the right element in a replay) are done but not released** — all decisions (`DC-1`–`DC-18`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`), 21 (clicks like a mouse), and 22 (the right element in a replay) are ready for release as `v0.5.0`** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -800,7 +800,8 @@ Refs: RQ-3
 - [x] Report the scroll position of the page itself in `page`, next to the unchanged `containers`.
 - [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, the MCP tool description, and `CHANGELOG.md`.
 - [x] Record the release of `0.4.0` in Phase 19.
-- [ ] Release it. The version number is set with the release, and the release needs the user's approval.
+- [x] Bump to `0.5.0`, with Phases 21 and 22.
+- [ ] Release it. The release needs the user's approval.
 
 ### Baseline Tests
 - [x] A page scrolled in both directions with an inner container, a page without a doctype, and a page that does not scroll (`e2e-phase20-page-scroll.test.ts`).
@@ -814,7 +815,9 @@ Files:
 - `README.md` (modified)
 - `docs/DESIGN.md` (modified)
 - `docs/IMPLEMENT.md` (modified)
+- `extension/manifest.json` (modified)
 - `llms.txt` (modified)
+- `package.json` (modified)
 - `skills/axtape/SKILL.md` (modified)
 - `src/core/probes.ts` (modified)
 - `src/core/schema.ts` (modified)
@@ -888,6 +891,6 @@ Files:
 ## Current Handoff
 
 - **Completed**: Phases 1–22, except for releasing Phases 20–22. `v0.4.0` is on npm since 2026-12-23.
-- **Next step**: A pull request for Phases 20–22, then a release, each with the user's approval. The Lithent demo measures with that release.
+- **Next step**: Release `0.5.0` with the user's approval, once the pull request for Phases 20–22 is merged. The Lithent demo measures with that release.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.

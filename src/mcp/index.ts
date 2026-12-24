@@ -327,7 +327,7 @@ export class AxtapeMcpHandler {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'axtape-mcp', version: '0.4.0' },
+          serverInfo: { name: 'axtape-mcp', version: '0.5.0' },
         },
       };
     }

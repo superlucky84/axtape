@@ -4,7 +4,7 @@
 
 Works with **any web app** — React, Next.js, React Router 7, Vue, Svelte, CMS/MPA, Vanilla HTML, and Lithent.
 
-> Status: **`v0.4.0`** — single scoped npm package (`@axtape/core`) shipping one-line agent self-onboarding (`npx -y @axtape/core agents help`), a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
+> Status: **`v0.5.0`** — single scoped npm package (`@axtape/core`) shipping one-line agent self-onboarding (`npx -y @axtape/core agents help`), a **Zero-Install MV3 Chrome Extension** (`dist/extension`), **Element Pin (`Pick` / `Copy Pin`)** with HTML comment & local-resource context, standalone/auto-started `axtape bridge`, one-command onboarding (`connect` / `init`), hands-free `axtape_wait_for_tape`, `HANGING_REQUEST` detection, `llms.txt`, and `skills/axtape/SKILL.md`. See [`docs/`](./docs/) and [`examples/react-checkout-demo`](./examples/react-checkout-demo).
 
 ---
 
