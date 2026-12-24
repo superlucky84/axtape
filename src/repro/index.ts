@@ -2,9 +2,10 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import type { AxTapeV1, LayoutAnomaly } from '../core/index.js';
+import type { Locator } from 'playwright-core';
+import type { AxTapeV1, LayoutAnomaly, SemanticTarget } from '../core/index.js';
 import { renderTest } from './export-test.js';
-import { findEntry, goToEntry, placeholderFor } from './page-functions.js';
+import { findEntry, goToEntry, pickTarget, placeholderFor } from './page-functions.js';
 import { ResponseGate, waitUntil } from './response-gate.js';
 import {
   MAX_TIMER_MS,
@@ -210,6 +211,17 @@ export async function replayTape(
     const sleepUntil = (time: number) =>
       new Promise<void>(resolve => setTimeout(resolve, Math.max(0, time - performance.now())));
 
+    /** The element that the user meant. Its text may come a moment after the element. */
+    const findTarget = async (target: SemanticTarget, patience = QUIET_MS): Promise<Locator> => {
+      const all = page.locator(target.selector);
+      let found = await all.evaluateAll(pickTarget, target);
+      for (const deadline = performance.now() + patience; !found.hasLabel && performance.now() < deadline; ) {
+        await sleepUntil(performance.now() + 20);
+        found = await all.evaluateAll(pickTarget, target);
+      }
+      return all.nth(found.index);
+    };
+
     /** Go to the history entry of a recorded back or forward move without reloading the page. */
     const move = async (to: string, action: number, mayHappenByItself: boolean) => {
       const hasMoved = () => gate.action >= action;
@@ -247,17 +259,18 @@ export async function replayTape(
         if (ev.keyboardInsetPx > 80) simulatedKeyboardInset = ev.keyboardInsetPx;
         return undefined;
       }
-      const { selector } = ev.kind === 'scroll' ? ev.container : ev.target;
-      const loc = page.locator(selector).first();
       if (ev.kind === 'scroll') {
-        if ((await loc.count()) === 0) return undefined;
-        await loc.evaluate((el, top) => {
+        if ((await page.locator(ev.container.selector).count()) === 0) return undefined;
+        await (await findTarget(ev.container, 0)).evaluate((el, top) => {
           el.scrollTop = top;
         }, ev.scrollTop);
         return undefined;
       }
+      const { selector } = ev.target;
+      let loc = page.locator(selector).first();
       try {
         await loc.waitFor({ state: 'attached', timeout: APPEAR_TIMEOUT_MS });
+        loc = await findTarget(ev.target);
       } catch {
         return `${ev.kind === 'input' ? 'Input' : 'Target'} "${selector}" not found during replay.`;
       }
@@ -328,8 +341,8 @@ export async function replayTape(
           // The pointer may have sent it on its way to the next click, for example to preload a page.
           hovered = true;
           if ('step' in next && (next.step.kind === 'click' || next.step.kind === 'tap')) {
-            const target = page.locator(next.step.target.selector).first();
-            await target.hover({ timeout: 1_000 }).catch(() => {});
+            const { target } = next.step;
+            await findTarget(target, 0).then(el => el.hover({ timeout: 1_000 })).catch(() => {});
             if (await waitUntil(() => gate.find(response) !== undefined, QUIET_MS)) hoverFirst.add(next.id);
           }
         }
@@ -416,31 +429,27 @@ export async function replayTape(
     }
 
     // Verify all recorded layout anomaly categories (occlusion, clipping, horizontal overflow, keyboard occlusion)
-    const occludedTargets = tape.anomalies
-      .filter(a => a.code === 'CLICK_OCCLUDED' && a.target?.selector)
-      .map(a => a.target!.selector);
-    const clippedTargets = tape.anomalies
-      .filter(a => a.code === 'CLIPPED_INTERACTIVE' && a.target?.selector)
-      .map(a => a.target!.selector);
-    const keyboardTargets = tape.anomalies
-      .filter(a => a.code === 'FOCUSED_INPUT_HIDDEN_BY_KEYBOARD' && a.target?.selector)
-      .map(a => a.target!.selector);
+    const targetsOf = async (code: LayoutAnomaly['code']) => {
+      const targets = tape.anomalies.flatMap(a => (a.code === code && a.target?.selector ? [a.target] : []));
+      return Promise.all(
+        targets.map(async target => ({
+          sel: target.selector,
+          el: await findTarget(target, 0)
+            .then(async loc => ((await loc.count()) > 0 ? loc.elementHandle() : null))
+            .catch(() => null),
+        })),
+      );
+    };
 
     const finalCheck = await page.evaluate(
-      ({ occludedSels, clippedSels, keyboardSels, kbInset }) => {
+      ({ occluded, clipped, underKeyboard, kbInset }) => {
         const found: Array<{ code: string; detail: string; selector?: string }> = [];
         const overflow = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
         if (overflow > 1) {
           found.push({ code: 'HORIZONTAL_OVERFLOW', detail: `Horizontal overflow ${overflow}px` });
         }
 
-        for (const sel of occludedSels) {
-          let el: Element | null = null;
-          try {
-            el = document.querySelector(sel);
-          } catch {
-            continue;
-          }
+        for (const { sel, el } of occluded) {
           if (!el) continue;
           const r = el.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) continue;
@@ -454,13 +463,7 @@ export async function replayTape(
           }
         }
 
-        for (const sel of clippedSels) {
-          let el: Element | null = null;
-          try {
-            el = document.querySelector(sel);
-          } catch {
-            continue;
-          }
+        for (const { sel, el } of clipped) {
           if (!el) continue;
           const rect = el.getBoundingClientRect();
           if (rect.width <= 0 || rect.height <= 0) continue;
@@ -490,13 +493,7 @@ export async function replayTape(
 
         if (kbInset > 80) {
           const visibleBottom = window.innerHeight - kbInset;
-          for (const sel of keyboardSels) {
-            let el: Element | null = null;
-            try {
-              el = document.querySelector(sel);
-            } catch {
-              continue;
-            }
+          for (const { sel, el } of underKeyboard) {
             if (!el) continue;
             (el as HTMLElement).focus();
             const r = el.getBoundingClientRect();
@@ -513,9 +510,9 @@ export async function replayTape(
         return found;
       },
       {
-        occludedSels: occludedTargets,
-        clippedSels: clippedTargets,
-        keyboardSels: keyboardTargets,
+        occluded: await targetsOf('CLICK_OCCLUDED'),
+        clipped: await targetsOf('CLIPPED_INTERACTIVE'),
+        underKeyboard: await targetsOf('FOCUSED_INPUT_HIDDEN_BY_KEYBOARD'),
         kbInset: simulatedKeyboardInset,
       },
     );

@@ -59,7 +59,7 @@ export const AXTAPE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'axtape_scroll_map',
     description:
-      'Inspect nested scrollable containers and sticky/fixed overlays on a live browser session.',
+      'Read the scroll position of the page and of nested scrollable containers, and list sticky/fixed overlays, on a live browser session.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -327,7 +327,7 @@ export class AxtapeMcpHandler {
         result: {
           protocolVersion: '2024-11-05',
           capabilities: { tools: {} },
-          serverInfo: { name: 'axtape-mcp', version: '0.4.0' },
+          serverInfo: { name: 'axtape-mcp', version: '0.5.0' },
         },
       };
     }

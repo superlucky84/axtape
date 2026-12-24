@@ -10,6 +10,7 @@ import type {
   PinnedTargetContext,
   ScrollContainerInfo,
   ScrollMapResult,
+  ScrollPosition,
   SemanticTarget,
   StackingContextInfo,
   StickyOverlayInfo,
@@ -294,6 +295,15 @@ export function layoutAudit(doc: Document = document, win: Window = window): Lay
   };
 }
 
+const scrollPosition = (el: Element): ScrollPosition => ({
+  scrollTop: Math.round(el.scrollTop),
+  maxScrollTop: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
+  scrollLeft: Math.round(el.scrollLeft),
+  maxScrollLeft: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
+  clientHeight: Math.round(el.clientHeight),
+  scrollHeight: Math.round(el.scrollHeight),
+});
+
 export function scrollMap(doc: Document = document, win: Window = window): ScrollMapResult {
   const containers: ScrollContainerInfo[] = [];
   const stickyOverlays: StickyOverlayInfo[] = [];
@@ -322,18 +332,14 @@ export function scrollMap(doc: Document = document, win: Window = window): Scrol
     if (scrollableY || scrollableX) {
       containers.push({
         target: buildSemanticTarget(el),
-        scrollTop: Math.round(el.scrollTop),
-        maxScrollTop: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
-        scrollLeft: Math.round(el.scrollLeft),
-        maxScrollLeft: Math.max(0, Math.round(el.scrollWidth - el.clientWidth)),
-        clientHeight: Math.round(el.clientHeight),
-        scrollHeight: Math.round(el.scrollHeight),
+        ...scrollPosition(el),
       });
     }
   }
 
   return {
     url: redactUrl(win.location.href),
+    page: scrollPosition(doc.scrollingElement ?? doc.documentElement),
     containers: containers.slice(0, 20),
     stickyOverlays: stickyOverlays.slice(0, 20),
   };
@@ -758,6 +764,51 @@ function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: 
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/** Moves the focus as a mouse press on `el` does: to the nearest element that takes it, or to none. */
+function moveFocusTo(el: Element, doc: Document): void {
+  let node: Element | null = el;
+  while (node) {
+    // `focus()` of a label goes to its field, which the press does not do.
+    if (node.localName !== 'label') (node as HTMLElement).focus?.({ preventScroll: true });
+    const root = node.getRootNode() as Document | ShadowRoot;
+    if (root.activeElement === node) return;
+    node = node.parentElement ?? ('host' in root ? root.host : null);
+  }
+  (doc.activeElement as HTMLElement | null)?.blur?.();
+}
+
+/**
+ * Clicks the way a mouse does. `el.click()` sends no press and leaves the focus
+ * where it was, so a page that reacts to either one behaves differently.
+ */
+function clickLikeUser(el: Element, doc: Document, win: Window): void {
+  const disabled = el.closest(':disabled:not(fieldset)') !== null;
+  const rect = el.getBoundingClientRect();
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: win,
+    detail: 1,
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  };
+  const pointer = { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+
+  // A cancelled `pointerdown` stops the mouse events and the focus, but not the click.
+  // A disabled control gets neither mouse events nor the click.
+  const pressed = el.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, detail: 0, buttons: 1 }));
+  if (pressed && (disabled || el.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 })))) {
+    moveFocusTo(el, doc);
+  }
+  // Nothing is clicked when the press or the lost focus took the element away.
+  if (!el.isConnected) return;
+  el.dispatchEvent(new PointerEvent('pointerup', { ...pointer, detail: 0 }));
+  if (disabled) return;
+  if (pressed) el.dispatchEvent(new MouseEvent('mouseup', init));
+  if (el.isConnected) el.dispatchEvent(new PointerEvent('click', pointer));
+}
+
 interface TraceListener {
   onFetch: () => void;
   onConsoleError: (msg: string) => void;
@@ -863,7 +914,8 @@ export async function actAndTrace(
 
   const observer = new MutationObserver(records => {
     for (const r of records) {
-      if (!isAxtapeInternalElement(r.target as Element)) {
+      // A change of a text has the text node as its target.
+      if (!isAxtapeInternalElement(r.target instanceof Element ? r.target : r.target.parentElement)) {
         domMutations++;
       }
     }
@@ -886,9 +938,7 @@ export async function actAndTrace(
 
   try {
     if (input.action === 'click') {
-      if (!occludedBy) {
-        (el as HTMLElement).click();
-      }
+      if (!occludedBy) clickLikeUser(el, doc, win);
     } else if (input.action === 'focus') {
       (el as HTMLElement).focus();
     } else if (input.action === 'scroll') {

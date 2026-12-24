@@ -60,7 +60,7 @@ Bridge resolution (when `--bridge-url` / `AXTAPE_BRIDGE_URL` is omitted):
 - `axtape_list_sessions()` — List connected desktop Chrome (Vite or `dev-extension`) and QR-paired mobile WebView sessions.
 - `axtape_get_latest_tape({ sessionId?, live? })` — Fetch the latest `axtape@1` flight tape (~300–600 tokens: events, viewport/visualViewport, anomalies, `pinnedTarget`, `note`, `adapterTraces`).
 - `axtape_layout_audit({ sessionId? })` — Detect sticky/fixed click occlusion (`CLICK_OCCLUDED`), horizontal overflow (`HORIZONTAL_OVERFLOW`), clipped CTAs (`CLIPPED_INTERACTIVE`), and keyboard-hidden inputs (`FOCUSED_INPUT_HIDDEN_BY_KEYBOARD`).
-- `axtape_scroll_map({ sessionId? })` — List nested scrollable containers (`scrollTop`/`maxScrollTop`) and sticky/fixed overlays.
+- `axtape_scroll_map({ sessionId? })` — Scroll position (`scrollTop`/`maxScrollTop`) of the `page` and of nested `containers`, and sticky/fixed overlays.
 - `axtape_inspect_styles({ selector, sessionId? })` — CSS X-ray: box model, flex/grid ancestor chain, stacking-context creators, clipping edges, typography, and WCAG contrast ratio.
 - `axtape_act_and_trace({ action, selector, value?, scrollTop?, settleMs?, sessionId? })` — Run `click | input | scroll | focus` with pre-action hit-test occlusion check, DOM mutation count, network starts, console errors, and `DEAD_CLICK` detection.
 - `axtape_save_tape({ sessionId?, filename?, dir?, live? })` — Save a tape under `.axtape/tapes/<id>.json` for deterministic local replay.

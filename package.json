@@ -1,6 +1,6 @@
 {
   "name": "@axtape/core",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Live browser & mobile WebView pair-debugger + 2KB deterministic flight recorder for AI coding agents — works with React, Next.js, Vue, Svelte, Vanilla HTML, and Lithent.",
   "license": "MIT",
   "author": "Kim Jinwoo <superlucky84>",

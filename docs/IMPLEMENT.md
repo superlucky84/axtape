@@ -1,6 +1,6 @@
 # Implementation Plan — axtape
 
-> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is ready for release** — all decisions (`DC-1`–`DC-18`) implemented & verified.
+> Status: **Phases 1–18 done; Phase 19 (`v0.4.0` race replay) is released; Phases 20 (page position in `scrollMap()`), 21 (clicks like a mouse), and 22 (the right element in a replay) are ready for release as `v0.5.0`** — all decisions (`DC-1`–`DC-18`) implemented & verified.
 
 ---
 
@@ -729,7 +729,7 @@ Files:
 
 ---
 
-## Phase 19 — v0.4 Test Hardening and Release: release pending
+## Phase 19 — v0.4 Test Hardening and Release: done
 
 Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 
@@ -745,7 +745,7 @@ Refs: RQ-25, RQ-26, RQ-27, DC-16, DC-17, DC-18, M-15, M-16
 - [x] Let the tests decide when the server answers, so that no recording depends on the speed of the machine.
 - [x] Undo 39 key lines of these fixes one by one: every fault makes a test fail.
 - [x] Load `playwright-core` only for a replay. Before, every `npx @axtape/core` command failed where this optional peer was missing, also in 0.3.1. Found by installing the packed 0.4.0 in an empty project (`tests/unit/phase19-optional-playwright.test.ts`).
-- [ ] Release `0.4.0` and repeat the race experiment with the package installed from npm.
+- [x] Release `0.4.0` (2026-12-23) and repeat the race experiment with the package installed from npm: 10 of 10 runs `REPRODUCED` before the fix and `FIXED` after it.
 
 ### Baseline Tests
 - [x] **118/118 unit** and **73/73 Chrome** tests pass.
@@ -789,9 +789,108 @@ Files:
 
 ---
 
+## Phase 20 — Page Position in `scrollMap()`: done
+
+Refs: RQ-3
+
+### Entry Criteria
+- `0.4.0` is on npm. The Lithent demo app ([lithent #184](https://github.com/superlucky84/lithent/issues/184)) found that `scrollMap()` answers `containers: []` on a page that is scrolled down.
+
+### Implementation Checklist
+- [x] Report the scroll position of the page itself in `page`, next to the unchanged `containers`.
+- [x] Update `README.md`, `llms.txt`, `skills/axtape/SKILL.md`, the MCP tool description, and `CHANGELOG.md`.
+- [x] Record the release of `0.4.0` in Phase 19.
+- [x] Bump to `0.5.0`, with Phases 21 and 22.
+- [ ] Release it. The release needs the user's approval.
+
+### Baseline Tests
+- [x] A page scrolled in both directions with an inner container, a page without a doctype, and a page that does not scroll (`e2e-phase20-page-scroll.test.ts`).
+- [x] **118/118 unit** and **75/75 Chrome** tests pass.
+
+### Exit Criteria
+- An agent reads the position of the page with one `axtape_scroll_map` call.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `README.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `extension/manifest.json` (modified)
+- `llms.txt` (modified)
+- `package.json` (modified)
+- `skills/axtape/SKILL.md` (modified)
+- `src/core/probes.ts` (modified)
+- `src/core/schema.ts` (modified)
+- `src/mcp/index.ts` (modified)
+- `tests/browser/e2e-phase20-page-scroll.test.ts` (added)
+
+---
+
+## Phase 21 — Clicks Like a Mouse in `actAndTrace()`: done
+
+Refs: RQ-3
+
+### Entry Criteria
+- The Lithent demo app has a dialog that is not drawn once a field loses the focus. `axtape_act_and_trace` clicked with `el.click()`, the focus stayed in the field, and the tool showed a working dialog.
+
+### Implementation Checklist
+- [x] Send the press, move the focus, send the release and the click, in the order of Chrome.
+- [x] Count changes of texts as DOM mutations. Their target is a text node, on which the check for elements of axtape threw.
+- [x] Update `docs/DESIGN.md` and `CHANGELOG.md`.
+- [ ] Release it with Phase 20.
+
+### Baseline Tests
+- [x] The same twelve targets clicked with the mouse of Playwright and with `actAndTrace()` give the same events, focus, and URL: buttons, links, text, SVG, labels, checkboxes, form submit, disabled controls, and cancelled presses (`e2e-phase21-real-click.test.ts`).
+- [x] The tape has the point of the click, an element that goes away with the focus is not clicked, and a click that only changes a text is not dead.
+- [x] **118/118 unit** and **90/90 Chrome** tests pass.
+
+### Exit Criteria
+- An agent that clicks with `axtape_act_and_trace` sees what a user with a mouse sees.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `src/core/probes.ts` (modified)
+- `tests/browser/e2e-phase21-real-click.test.ts` (added)
+
+---
+
+## Phase 22 — The Right Element in a Replay: done
+
+Refs: RQ-8, RQ-26, DC-17
+
+### Entry Criteria
+- The report of the Lithent demo app has two clicks on `a.chip` with the texts `Tea` and `Cups & pots`. `repro` clicked the first `a.chip` both times and answered `REPRODUCED` for the corrected app too.
+
+### Implementation Checklist
+- [x] Choose among the elements with the recorded selector by the recorded text, then by the recorded place, for clicks, inputs, inner scrolling, and the anomaly checks. The recorder does not grow.
+- [x] The same choice in exported tests.
+- [x] Update `docs/DESIGN.md` §10 and `CHANGELOG.md`.
+- [ ] Release it with Phases 20 and 21.
+
+### Baseline Tests
+- [x] Eleven pages with several equal selectors, each with a production and a dev tape, each through `repro` and its exported test: text, order, place, hidden copies, redacted, cut, and Korean texts, fields, and a text that comes late (`e2e-phase22-replay-target.test.ts`).
+- [x] The report of the demo app gives `REPRODUCED` before and `FIXED` after the correction.
+- [x] **118/118 unit** and **112/112 Chrome** tests pass.
+
+### Exit Criteria
+- A verdict never comes from a click on another element that shares the selector while the recorded one is on the page.
+
+Files:
+- `CHANGELOG.md` (modified)
+- `docs/DESIGN.md` (modified)
+- `docs/IMPLEMENT.md` (modified)
+- `src/repro/export-test.ts` (modified)
+- `src/repro/index.ts` (modified)
+- `src/repro/page-functions.ts` (modified)
+- `tests/browser/e2e-phase22-replay-target.test.ts` (added)
+
+---
+
 ## Current Handoff
 
-- **Completed**: Phases 1–18, and Phase 19 except for the release. The branch is reviewed and the findings are fixed. `v0.3.1` is on npm.
-- **Next step**: Pull request 8 is merged. The fix for `npx` without `playwright-core` needs its own pull request, then the `v0.4.0` tag, each with the user's approval. The Lithent pull request follows the release, because its browser tests need 0.4.0 from npm.
+- **Completed**: Phases 1–22, except for releasing Phases 20–22. `v0.4.0` is on npm since 2026-12-23.
+- **Next step**: Release `0.5.0` with the user's approval, once the pull request for Phases 20–22 is merged. The Lithent demo measures with that release.
 - **Blockers**: None.
 - **Branch**: `feat/race-replay`.

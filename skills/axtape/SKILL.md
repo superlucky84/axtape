@@ -59,7 +59,7 @@ Never hand-edit a user's MCP config when `axtape connect` can merge it safely wi
 3. For CSS/layout root-cause analysis:
    - Call `axtape_layout_audit()` to locate exact target and blocker selectors.
    - Call `axtape_inspect_styles({ selector })` to inspect box model, flex/grid ancestor chain, stacking-context creators, clipping ancestors, and WCAG contrast.
-   - Call `axtape_scroll_map()` when dealing with inner `overflow: auto/scroll` containers or sticky bars.
+   - Call `axtape_scroll_map()` to read the scroll position of the page (`page`) and of inner `overflow: auto/scroll` containers (`containers`), and to list sticky bars.
 4. To verify a fix live:
    - Call `axtape_act_and_trace({ action: "click", selector })` and verify `occludedBy` is absent, `deadClick` is false, and `anomalies` is empty.
 

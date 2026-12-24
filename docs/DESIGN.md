@@ -129,13 +129,14 @@ Runs synchronously on demand or post-action (debounced via `requestAnimationFram
 - Detects **keyboard-occluded focused inputs**: compares `activeElement.getBoundingClientRect().bottom` against `window.visualViewport.offsetTop + window.visualViewport.height`.
 
 ### 3.2 `scrollMap()`
-Identifies the active scroll hierarchy (all elements with `overflow-y: auto|scroll` and `scrollHeight > clientHeight`), returning each container's semantic selector, current `scrollTop`/`maxScroll`, and sticky/fixed bars intersecting it. Eliminates the #1 reason AI browser agents fail to scroll inner panels.
+Identifies the active scroll hierarchy (all elements with `overflow-y: auto|scroll` and `scrollHeight > clientHeight`), returning each container's semantic selector, current `scrollTop`/`maxScroll`, and sticky/fixed bars intersecting it. `page` holds the same numbers for the page itself (`document.scrollingElement`), which has no `overflow` style of its own in most apps and so is not among the containers. Eliminates the #1 reason AI browser agents fail to scroll inner panels.
 
 ### 3.3 `actAndTrace(action)`
 Executes or observes a single interaction and returns a causal summary within a short settle window:
 1. Pre-check hit-test (`elementsFromPoint`) → flags `CLICK_OCCLUDED` immediately if another node intercepts the pointer.
-2. Tracks DOM mutations (`MutationObserver` count/summary), `fetch`/`XHR` starts/completions, and `console.error` / `window.onerror` during the settle window.
-3. Flags `DEAD_CLICK` when a button/link click produces zero navigation, zero DOM mutations, zero network activity, and zero state-adapter writes.
+2. Clicks in the order of a mouse: press, focus, release, `click`. The focus leaves the field that had it and goes to the nearest element that takes it, unless the page cancels the press. A disabled control is not clicked, nor is an element that the press or the lost focus removes. `el.click()` does none of this, so a page that reacts to `blur` or `pointerdown` answered it in another way than its users.
+3. Tracks DOM mutations (`MutationObserver` count/summary), `fetch`/`XHR` starts/completions, and `console.error` / `window.onerror` during the settle window.
+4. Flags `DEAD_CLICK` when a button/link click produces zero navigation, zero DOM mutations, zero network activity, and zero state-adapter writes.
 
 ### 3.4 `inspectStyles(selector)` (CSS X-Ray)
 Provides targeted CSS root-cause diagnostics (~250–400 tokens) so agents do not have to guess from screenshots why a layout broke:
@@ -163,7 +164,7 @@ Designed to be compact, deterministic, and self-repairable:
 | `axtape_list_sessions` | List connected desktop Chrome & QR-paired mobile sessions | ~150 tokens |
 | `axtape_get_latest_tape` | Fetch the latest human-sent or active `axtape@1` flight tape (with anomalies summarized first) | ~300–600 tokens |
 | `axtape_layout_audit` | Run live `layoutAudit()` on a target session | ~200–400 tokens |
-| `axtape_scroll_map` | Inspect nested scroll containers & sticky overlays on a target session | ~200 tokens |
+| `axtape_scroll_map` | Read the scroll position of the page and of nested containers, and list sticky overlays, on a target session | ~200 tokens |
 | `axtape_inspect_styles` | Run CSS X-ray (`inspectStyles`) on a selector: box model, flex/grid chain, stacking context, clipping, contrast | ~250–400 tokens |
 | `axtape_act_and_trace` | Trigger a targeted action (click/input/scroll) and return causal trace | ~250 tokens |
 | `axtape_save_tape` | Persist the active tape to `.axtape/tapes/<id>.json` for `axtape repro` | ~100 tokens |
@@ -423,4 +424,5 @@ export interface PinnedTargetContext {
 9. **Back and forward**: a recorded move that the page made by itself is not repeated. After a click or a response the replay waits 500 ms for its `popstate`. Otherwise it goes to the nearest other history entry with the same path, hash route, and query names, and loads the page only when the history has none.
 10. **Input**: the tape has a length only. The replay types that many characters, or enters a valid value in a date, number, range, or select field. A checkbox and a radio button change through their recorded click. The click that a label makes on its control is not repeated.
 11. **Verdict**: `--expect` is compared after the page has settled, with whitespace collapsed, and only a text that stays for 200 ms counts. A missing element is a mismatch with `actual: null`.
-12. **Exported test**: it follows rules 1 to 5 and 9 to 11. It leaves out the requests that the replay did not see, and it is not written after a replay that ended as `DIVERGED`.
+12. **Targets**: the production recorder stays small by recording short selectors such as `a.chip`, and several elements may fit. The replay uses the one whose text is the recorded one, where `[REDACTED]` fits any text, and of several, the nearest to the recorded place. When no text fits, it waits up to 500 ms, because a text may come later than its element, and then the place alone decides.
+13. **Exported test**: it follows rules 1 to 5 and 9 to 12. It leaves out the requests that the replay did not see, and it is not written after a replay that ended as `DIVERGED`.

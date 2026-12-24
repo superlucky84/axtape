@@ -66,3 +66,33 @@ export function placeholderFor(el: Element, length: number): string | number | n
   };
   return samples[el.type] ?? text;
 }
+
+/**
+ * Which of the elements with the recorded selector the user meant, for example one of several
+ * `a.chip`: the one with the recorded text, and of several, the nearest to the recorded place.
+ */
+export function pickTarget(
+  elements: Element[],
+  { label = '', rect }: { label?: string; rect?: readonly number[] },
+): { index: number; hasLabel: boolean } {
+  // On a tape, private data reads `[REDACTED]` and a long text ends in `…`.
+  const isCut = label.endsWith('…');
+  const parts = label.replace(/(\[[A-Z]*)?…$/, '').split('[REDACTED]');
+  const pattern = new RegExp(
+    `^${parts.map(part => part.replace(/[^\w\s]/g, '\\$&')).join('.*')}${isCut ? '' : '$'}`,
+  );
+  const labelOf = (el: Element) => {
+    const isField = /^(input|textarea)$/.test(el.localName) || (el as HTMLElement).isContentEditable;
+    const text = isField ? el.getAttribute('placeholder') || el.getAttribute('name') : el.textContent;
+    return (el.getAttribute('aria-label') || text || '').replace(/\s+/g, ' ').trim();
+  };
+  const distance = (el: Element) => {
+    if (!rect) return 0;
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return Math.hypot(x + width / 2 - rect[0]! - rect[2]! / 2, y + height / 2 - rect[1]! - rect[3]! / 2);
+  };
+  const [best] = elements
+    .map((el, index) => ({ index, hasLabel: pattern.test(labelOf(el)), distance: distance(el) }))
+    .sort((a, b) => Number(b.hasLabel) - Number(a.hasLabel) || a.distance - b.distance);
+  return best ? { index: best.index, hasLabel: best.hasLabel } : { index: 0, hasLabel: false };
+}
